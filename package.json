@@ -1,6 +1,6 @@
 {
   "name": "open-pricing-engine",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Prices a cart from declarative rules: discounts, tiers, bundles, cart offers and tax, in integer minor units, with a reason for every amount.",
   "license": "MIT",
   "type": "module",
