@@ -98,6 +98,23 @@ export interface GiftWithRule extends RuleBase {
   free: number;
 }
 
+/**
+ * A gift from an amount on: when the targeted lines together cost at least
+ * `minAmount`, `free` units on the `gift` lines cost nothing ("spend 30.00 on
+ * beans, get a mug free"). The amount is what those lines cost when the rule
+ * runs, after the line rules before it and before any cart rule. The gift is
+ * earned once, not once per `minAmount`. As with `giftWith`, the gift has to
+ * be a line of the cart, and a line that `gift` matches never counts towards
+ * the amount.
+ */
+export interface GiftFromAmountRule extends RuleBase {
+  kind: 'giftFromAmount';
+  minAmount: Minor;
+  /** The lines that can be the gift. Needs at least one sku or tag. */
+  gift: Target;
+  free: number;
+}
+
 /** A share off the targeted lines together, from a minimum amount on. */
 export interface CartPercentOffRule extends RuleBase {
   kind: 'cartPercentOff';
@@ -119,7 +136,8 @@ export type LineRule =
   | BuyXGetYRule
   | CheapestFreeRule
   | BundlePriceRule
-  | GiftWithRule;
+  | GiftWithRule
+  | GiftFromAmountRule;
 export type CartRule = CartPercentOffRule | CartAmountOffRule;
 export type Rule = LineRule | CartRule;
 
@@ -169,7 +187,7 @@ export type RuleStatus =
   | 'notValidNow'
   /** No line matches the target, or the rule would not lower any matching line. */
   | 'noEffect'
-  /** A cart rule whose `minAmount` was not reached. */
+  /** A cart rule or a `giftFromAmount` rule whose `minAmount` was not reached. */
   | 'belowMinimum'
   /** Left out because of an exclusive rule. */
   | 'blocked';
