@@ -1,4 +1,4 @@
-// A small café order, priced with six rules. Run with: npm run example
+// A small café order, priced with seven rules. Run with: npm run example
 import { price, type CartLine, type Rule } from '../src/index.js';
 
 const cart: CartLine[] = [
@@ -19,6 +19,12 @@ const rules: Rule[] = [
       { minQuantity: 5, unitPrice: 990 },
     ],
     target: { tags: ['retail'] },
+  },
+  {
+    id: 'breakfast',
+    kind: 'bundleSlots',
+    slots: [{ skus: ['espresso'] }, { skus: ['croissant'] }],
+    price: 450,
   },
   {
     id: 'mug-with-beans',

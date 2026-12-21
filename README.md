@@ -62,6 +62,7 @@ npm run example
 | `buyXGetY` | For every `buy` paid units, `free` more cost nothing | `buy`, `free` |
 | `cheapestFree` | Mix and match: for every `groupSize` units on the targeted lines together, the `free` cheapest units cost nothing | `groupSize`, `free` |
 | `bundlePrice` | A fixed price for a group: every `size` units on the targeted lines together cost `price` | `size`, `price` |
+| `bundleSlots` | A set with slots: one unit from every slot costs `price` together | `slots: [{ skus?, tags? }, …]`, `price` |
 | `giftWith` | A gift with a purchase: for every `buy` units on the targeted lines, `free` units on the `gift` lines cost nothing | `buy`, `gift: { skus?, tags? }`, `free` |
 | `giftFromAmount` | A gift from an amount on: when the targeted lines together cost at least `minAmount`, `free` units on the `gift` lines cost nothing | `minAmount`, `gift: { skus?, tags? }`, `free` |
 | `cartPercentOff` | A share off the targeted lines together | `rate`, `minAmount?` |
@@ -131,11 +132,11 @@ In VS Code, a rules file gets completion and underlined mistakes with this in th
 ```
 
 The schema takes everything `validateRules` takes, and finds the same mistakes in a single field:
-types, ranges, missing fields, unknown fields, a gift that names nothing. Four checks are not in
-it, because a schema cannot compare two values or read a date the way the engine does: an id used
-twice, an end before the start, a `cheapestFree` whose `free` is not less than `groupSize`, and a
-date that cannot be read. So the schema is for early feedback, and `parseRules` still stands in
-front of `price`.
+types, ranges, missing fields, unknown fields, a gift or a slot that names nothing. Four checks
+are not in it, because a schema cannot compare two values or read a date the way the engine does:
+an id used twice, an end before the start, a `cheapestFree` whose `free` is not less than
+`groupSize`, and a date that cannot be read. So the schema is for early feedback, and `parseRules`
+still stands in front of `price`.
 
 ## How a cart is priced
 
@@ -163,7 +164,27 @@ keep their price. What the grouped units cost before, minus the bundle price, is
 is spread over their lines by amount. A group that would cost more than its units do now changes
 nothing: a rule never raises a price.
 
-`giftWith` is the one line rule with two sets of lines ("buy 2 bags of beans, get a mug free"):
+`bundleSlots` is the menu deal ("one main, one side and one drink for 10.00"):
+
+```ts
+{
+  id: 'menu',
+  kind: 'bundleSlots',
+  slots: [{ tags: ['main'] }, { tags: ['side'] }, { tags: ['drink'] }],
+  price: 1000,
+}
+```
+
+A slot says which lines can fill it, the way a target does, and has to name at least one sku or
+tag. A set is one unit from every slot, so the slot with the fewest units decides how many sets a
+cart can hold. In each slot the dearest units go into the sets and the cheapest are left over. The
+sets are made from the top – the dearest unit of every slot first – and stop at the first set
+whose units cost the price or less, so a second, cheaper lunch in the same cart is not made dearer
+to fill a set. The discount is what the units in sets cost before, minus the price of the sets,
+spread over their lines by amount. A line that matches two slots fills the first of them (see
+[Decisions](#decisions)). With a `target`, only lines it matches can fill a slot.
+
+`giftWith` is a line rule with two sets of lines ("buy 2 bags of beans, get a mug free"):
 
 ```ts
 {
@@ -207,7 +228,8 @@ Exclusive rules: an exclusive line rule is left out on a line that an earlier ru
 reduced, and once it has applied to a line, later line rules skip that line. Cart rules have the
 same relation to each other. Line rules and cart rules do not block one another. For `giftWith`
 and `giftFromAmount` this is about the gift lines: an exclusive rule on the bought lines does not
-stop the gift, since the gift rule takes nothing off them.
+stop the gift, since the gift rule takes nothing off them. For `bundleSlots` it is about the lines
+that fill a slot: a line an exclusive rule closed cannot go into a set.
 
 ## Options
 
@@ -282,6 +304,10 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
 - **A gift from an amount is earned once.** "Spend 30.00, get a mug" does not become two mugs at
   60.00. An offer that repeats is a count of units and belongs to `giftWith`; for steps by
   amount, write one rule per step.
+- **A line fills one slot, the first that matches.** A shake tagged as side and as drink is a side
+  when the side slot comes first. Trying every way to spread such lines over the slots could find
+  one more set now and then, but nobody could predict the quote from the rule. To let a line fill
+  either slot, decide its slot before pricing and tag it accordingly.
 - **No currency field.** The engine never converts or formats; it works in the minor units of
   whatever one currency the cart is in.
 - **An unknown field is an error.** A mistyped `minAmount` would otherwise be dropped silently
@@ -296,13 +322,15 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
   on offer before calling `price`, and pass only those.
 - `giftFromAmount` compares amounts as the cart is priced: net amounts when prices are net,
   gross amounts with `taxMode: 'inclusive'`. It does not convert between the two.
-- `bundlePrice` takes any units of the targeted lines. A menu deal with slots ("one main, one
-  side, one drink") is not covered yet.
+- `bundleSlots` takes one unit per slot. A set with two units of one kind ("a main and two
+  sides") is not covered: two slots with the same target do not do it, since every matching line
+  fills the first of them.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
 
-- Bundles with slots ("one main, one side, one drink" for a fixed price)
+Nothing is planned right now. A wrong price or an offer the rules cannot express is worth an
+issue – the call that shows it is the most useful report.
 
 ## Development
 

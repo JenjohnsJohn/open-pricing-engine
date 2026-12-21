@@ -330,6 +330,165 @@ describe('bundle price', () => {
   });
 });
 
+describe('sets with slots', () => {
+  const burger: CartLine = { sku: 'burger', unitPrice: 800, quantity: 1, tags: ['main'] };
+  const fries: CartLine = { sku: 'fries', unitPrice: 300, quantity: 1, tags: ['side'] };
+  const cola: CartLine = { sku: 'cola', unitPrice: 250, quantity: 1, tags: ['drink'] };
+  const menu: Rule = {
+    id: 'menu',
+    kind: 'bundleSlots',
+    slots: [{ tags: ['main'] }, { tags: ['side'] }, { tags: ['drink'] }],
+    price: 1000,
+  };
+  const off = (quote: Quote): number[] => quote.lines.map((line) => line.discount);
+
+  test('one unit from every slot costs the price together', () => {
+    const quote = price([burger, fries, cola], [menu], { at });
+    assert.equal(quote.total, 1000);
+    // 3.50 off, spread by amount: 800 / 300 / 250 of 1350.
+    assert.deepEqual(off(quote), [207, 78, 65]);
+    assert.deepEqual(quote.rules, [{ ruleId: 'menu', status: 'applied', amount: 350 }]);
+    assertAddsUp(quote);
+  });
+
+  test('an empty slot means no set', () => {
+    const quote = price([burger, { ...fries, quantity: 4 }], [menu], { at });
+    assert.equal(quote.discountTotal, 0);
+    assert.deepEqual(quote.rules, [{ ruleId: 'menu', status: 'noEffect', amount: 0 }]);
+  });
+
+  test('the slot with the fewest units decides how many sets there are', () => {
+    const cart = [{ ...burger, quantity: 3 }, { ...fries, quantity: 2 }, { ...cola, quantity: 5 }];
+    const quote = price(cart, [menu], { at });
+    // Two sets at 1350; one burger and three colas keep their price.
+    assert.equal(quote.discountTotal, 700);
+    assert.equal(quote.total, 2 * 1000 + 800 + 3 * 250);
+    assertAddsUp(quote);
+  });
+
+  test('the dearest units of a slot go into the sets', () => {
+    const salad: CartLine = { sku: 'salad', unitPrice: 600, quantity: 1, tags: ['main'] };
+    const quote = price([salad, burger, fries, cola], [menu], { at });
+    assert.equal(quote.lines[0]?.discount, 0);
+    assert.equal(quote.discountTotal, 350);
+    assertAddsUp(quote);
+  });
+
+  test('sets are made from the top, a line at a time', () => {
+    const cart: CartLine[] = [
+      { ...burger, quantity: 2 },
+      { sku: 'wrap', unitPrice: 700, quantity: 1, tags: ['main'] },
+      fries,
+      { sku: 'slaw', unitPrice: 200, quantity: 3, tags: ['side'] },
+      { ...cola, quantity: 3 },
+    ];
+    const quote = price(cart, [menu], { at });
+    // 800 + 300 + 250, 800 + 200 + 250 and 700 + 200 + 250 against 3 x 1000.
+    assert.equal(quote.discountTotal, 750);
+    assert.equal(quote.lines[3]?.discount, Math.floor((750 * 400) / 3750));
+    assertAddsUp(quote);
+  });
+
+  test('a set that would cost more than its units is not made', () => {
+    const cart: CartLine[] = [
+      burger,
+      { sku: 'toast', unitPrice: 500, quantity: 1, tags: ['main'] },
+      fries,
+      { sku: 'pickle', unitPrice: 100, quantity: 1, tags: ['side'] },
+      cola,
+      { sku: 'water', unitPrice: 100, quantity: 1, tags: ['drink'] },
+    ];
+    const quote = price(cart, [menu], { at });
+    // The second set would be 7.00 of food for 10.00. Both together would still save 0.50.
+    assert.equal(quote.discountTotal, 350);
+    assert.deepEqual(off(quote), [207, 0, 78, 0, 65, 0]);
+    assertAddsUp(quote);
+  });
+
+  test('units that cost exactly the price are left alone', () => {
+    const quote = price([burger, fries, cola], [{ ...menu, price: 1350 }], { at });
+    assert.deepEqual(quote.rules, [{ ruleId: 'menu', status: 'noEffect', amount: 0 }]);
+    assert.deepEqual(quote.lines.map((line) => line.adjustments), [[], [], []]);
+  });
+
+  test('a line fills the first slot that matches it', () => {
+    const both: CartLine = { sku: 'shake', unitPrice: 400, quantity: 2, tags: ['side', 'drink'] };
+    // Both shakes are sides, so there is no drink.
+    assert.equal(price([burger, both], [menu], { at }).discountTotal, 0);
+    const quote = price([burger, both, cola], [menu], { at });
+    assert.deepEqual(off(quote), [248, 124, 78]);
+    assertAddsUp(quote);
+  });
+
+  test('a slot can name skus', () => {
+    const rule: Rule = {
+      id: 'breakfast',
+      kind: 'bundleSlots',
+      slots: [{ skus: ['coffee'] }, { skus: ['cake'], tags: ['pastry'] }],
+      price: 600,
+    };
+    const quote = price([coffee, cake], [rule], { at });
+    assert.equal(quote.total, 600 + 350);
+    assertAddsUp(quote);
+  });
+
+  test('a target narrows the lines that can fill a slot', () => {
+    const lunch: Rule = { ...menu, target: { tags: ['lunch'] } };
+    const cart = [burger, fries, cola].map((line) => ({ ...line, tags: [...(line.tags ?? []), 'lunch'] }));
+    assert.equal(price(cart, [lunch], { at }).discountTotal, 350);
+    assert.equal(price([burger, ...cart.slice(1)], [lunch], { at }).discountTotal, 0);
+  });
+
+  test('works on what earlier rules left, also when a unit is not a whole amount', () => {
+    const cart = [{ ...burger, unitPrice: 335, quantity: 3 }, fries, cola];
+    const tenOff: Rule = { id: 'ten', kind: 'percentOff', rate: 1000, target: { tags: ['main'] }, priority: 1 };
+    // 1005 - 101 = 904 for three, so a main is 301.33 and a set 851.33.
+    const quote = price(cart, [tenOff, { ...menu, price: 850 }], { at });
+    assert.equal(quote.rules[1]?.amount, 1);
+    assertAddsUp(quote);
+    const dearer = price(cart, [tenOff, { ...menu, price: 852 }], { at });
+    assert.equal(dearer.rules[1]?.status, 'noEffect');
+  });
+
+  test('large quantities are taken in runs', () => {
+    const many = 1_000_000;
+    const cart = [burger, fries, cola].map((line) => ({ ...line, quantity: many }));
+    const quote = price(cart, [menu], { at });
+    assert.equal(quote.total, many * 1000);
+    assertAddsUp(quote);
+  });
+
+  test('an exclusive rule keeps its line out of the sets', () => {
+    const happyHour: Rule = { id: 'happy', kind: 'percentOff', rate: 2000, exclusive: true, target: { tags: ['drink'] }, priority: 1 };
+    const quote = price([burger, fries, cola], [happyHour, menu], { at });
+    assert.deepEqual(quote.rules[1], { ruleId: 'menu', status: 'blocked', amount: 0 });
+    assert.equal(quote.discountTotal, 50);
+    assertAddsUp(quote);
+  });
+
+  test('an exclusive set closes the lines it used', () => {
+    const tenOff: Rule = { id: 'ten', kind: 'percentOff', rate: 1000 };
+    const cart = [burger, fries, cola, cake];
+    const quote = price(cart, [{ ...menu, exclusive: true }, tenOff], { at });
+    assert.deepEqual(off(quote), [207, 78, 65, 42]);
+    assertAddsUp(quote);
+  });
+
+  test('throws for fewer than two slots, a slot that names nothing or a price with a fraction', () => {
+    const main = { tags: ['main'] };
+    const broken = [
+      { id: 'r', kind: 'bundleSlots', slots: [main], price: 1000 },
+      { id: 'r', kind: 'bundleSlots', slots: [main, {}], price: 1000 },
+      { id: 'r', kind: 'bundleSlots', slots: [main, { skus: [], tags: [] }], price: 1000 },
+      { id: 'r', kind: 'bundleSlots', price: 1000 },
+      { id: 'r', kind: 'bundleSlots', slots: [main, { tags: ['side'] }], price: 9.5 },
+    ] as unknown as Rule[];
+    for (const rule of broken) {
+      assert.throws(() => price([burger], [rule], { at }), PricingError);
+    }
+  });
+});
+
 describe('gift with a purchase', () => {
   const beans: CartLine = { sku: 'beans', unitPrice: 1190, quantity: 2, tags: ['retail'] };
   const mug: CartLine = { sku: 'mug', unitPrice: 900, quantity: 1, tags: ['gifts'] };

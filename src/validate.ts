@@ -114,6 +114,18 @@ const gift: Field = {
   },
 };
 
+/** The slots of a set: at least two, and each has to name something, as a gift does. */
+const slots: Field = {
+  check: (value, path, issues) => {
+    if (!Array.isArray(value) || value.length < 2) {
+      issues.push({ path, message: 'must be a list with at least two slots' });
+      return;
+    }
+    value.forEach((slot, index) => gift.check(slot, `${path}[${index}]`, issues));
+  },
+  schema: { type: 'array', minItems: 2, items: gift.schema },
+};
+
 const tierFields: Record<string, Field> = { minQuantity: whole(1), unitPrice: whole(0) };
 const tierRequired = ['minQuantity', 'unitPrice'];
 
@@ -157,6 +169,7 @@ const kinds: Record<Rule['kind'], { fields: Record<string, Field>; required: str
     required: ['groupSize', 'free'],
   },
   bundlePrice: { fields: { size: whole(2), price: whole(0) }, required: ['size', 'price'] },
+  bundleSlots: { fields: { slots, price: whole(0) }, required: ['slots', 'price'] },
   giftWith: {
     fields: { buy: whole(1), gift, free: whole(1) },
     required: ['buy', 'gift', 'free'],

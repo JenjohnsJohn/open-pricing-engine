@@ -93,6 +93,12 @@ const everyKind: Rule[] = [
   { id: 'd', kind: 'buyXGetY', buy: 2, free: 1 },
   { id: 'e', kind: 'cheapestFree', groupSize: 3, free: 1 },
   { id: 'f', kind: 'bundlePrice', size: 3, price: 1000 },
+  {
+    id: 'k',
+    kind: 'bundleSlots',
+    slots: [{ tags: ['main'] }, { skus: ['fries'], tags: ['side'] }],
+    price: 1000,
+  },
   { id: 'g', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'], tags: ['gifts'] } },
   { id: 'h', kind: 'giftFromAmount', minAmount: 3000, free: 1, gift: { tags: ['gifts'] } },
   { id: 'i', kind: 'cartPercentOff', rate: 500, minAmount: 2000 },
@@ -139,6 +145,21 @@ const mistakes: Record<string, unknown> = {
   'a gift that names nothing': [{ id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: {} }],
   'a gift with empty lists': [
     { id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: { skus: [], tags: [] } },
+  ],
+  'a set with one slot': [
+    { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }], price: 1000 },
+  ],
+  'slots that are not a list': [
+    { id: 'a', kind: 'bundleSlots', slots: { tags: ['main'] }, price: 1000 },
+  ],
+  'a slot that names nothing': [
+    { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { tags: [] }], price: 1000 },
+  ],
+  'a slot with an unknown field': [
+    { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { tag: ['side'] }], price: 1000 },
+  ],
+  'a set without a price': [
+    { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { tags: ['side'] }] },
   ],
   'no gift': [{ id: 'a', kind: 'giftFromAmount', minAmount: 3000, free: 1 }],
   'a gift from an amount of zero': [
