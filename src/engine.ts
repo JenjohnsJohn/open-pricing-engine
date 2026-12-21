@@ -1,0 +1,269 @@
+import {
+  allocate,
+  assertWhole,
+  divideRounded,
+  netOfGross,
+  percentOf,
+  PricingError,
+  type Minor,
+} from './money.js';
+import type {
+  CartLine,
+  CartRule,
+  LineRule,
+  PriceOptions,
+  Quote,
+  QuoteLine,
+  Rule,
+  RuleOutcome,
+  RuleStatus,
+  Target,
+} from './types.js';
+
+interface WorkingLine {
+  line: CartLine;
+  listAmount: Minor;
+  /** What the line costs after the rules applied so far. */
+  amount: Minor;
+  adjustments: { ruleId: string; amount: Minor }[];
+  /** Set once an exclusive line rule has applied. */
+  closed: boolean;
+}
+
+/**
+ * Prices a cart.
+ *
+ * Line rules run first, each on what the earlier ones left of a line; cart
+ * rules then run on the lines together and their discount is spread back over
+ * the lines, so every line of the quote adds up on its own. Tax is worked out
+ * per line at the end. The function has no state and does not read the clock
+ * when `options.at` is given.
+ */
+export function price(
+  lines: readonly CartLine[],
+  rules: readonly Rule[] = [],
+  options: PriceOptions = {},
+): Quote {
+  const at = options.at ?? new Date();
+  const taxMode = options.taxMode ?? 'exclusive';
+  const defaultTaxRate = options.defaultTaxRate ?? 0;
+  assertWhole(defaultTaxRate, 'defaultTaxRate');
+
+  const working = lines.map((line): WorkingLine => {
+    checkLine(line);
+    const listAmount = line.unitPrice * line.quantity;
+    if (!Number.isSafeInteger(listAmount)) {
+      throw new PricingError(`line ${line.sku}: amount is too large to calculate exactly`);
+    }
+    return { line, listAmount, amount: listAmount, adjustments: [], closed: false };
+  });
+
+  checkRules(rules);
+  const ordered = rules
+    .map((rule, index) => ({ rule, index }))
+    .sort((a, b) => (b.rule.priority ?? 0) - (a.rule.priority ?? 0) || a.index - b.index)
+    .map(({ rule }) => rule);
+
+  const outcomes: RuleOutcome[] = [];
+  const record = (rule: Rule, status: RuleStatus, amount = 0): void => {
+    outcomes.push({ ruleId: rule.id, status, amount });
+  };
+
+  for (const rule of ordered.filter(isLineRule)) {
+    if (!validAt(rule, at)) {
+      record(rule, 'notValidNow');
+      continue;
+    }
+    let taken = 0;
+    let blocked = false;
+    for (const w of working) {
+      if (!matches(rule.target, w.line)) continue;
+      if (w.closed || (rule.exclusive === true && w.adjustments.length > 0)) {
+        blocked = true;
+        continue;
+      }
+      const off = Math.min(lineDiscount(rule, w), w.amount);
+      if (off <= 0) continue;
+      w.amount -= off;
+      w.adjustments.push({ ruleId: rule.id, amount: off });
+      w.closed = rule.exclusive === true;
+      taken += off;
+    }
+    record(rule, taken > 0 ? 'applied' : blocked ? 'blocked' : 'noEffect', taken);
+  }
+
+  let cartChanged = false;
+  let cartClosed = false;
+  for (const rule of ordered.filter(isCartRule)) {
+    if (!validAt(rule, at)) {
+      record(rule, 'notValidNow');
+      continue;
+    }
+    if (cartClosed || (rule.exclusive === true && cartChanged)) {
+      record(rule, 'blocked');
+      continue;
+    }
+    const eligible = working.filter((w) => matches(rule.target, w.line));
+    const base = eligible.reduce((sum, w) => sum + w.amount, 0);
+    if (base < (rule.minAmount ?? 0)) {
+      record(rule, 'belowMinimum');
+      continue;
+    }
+    const off =
+      rule.kind === 'cartPercentOff' ? percentOf(base, rule.rate) : Math.min(rule.amount, base);
+    if (off <= 0) {
+      record(rule, 'noEffect');
+      continue;
+    }
+    const shares = allocate(off, eligible.map((w) => w.amount));
+    eligible.forEach((w, i) => {
+      const share = shares[i] ?? 0;
+      if (share === 0) return;
+      w.amount -= share;
+      w.adjustments.push({ ruleId: rule.id, amount: share });
+    });
+    cartChanged = true;
+    cartClosed = rule.exclusive === true;
+    record(rule, 'applied', off);
+  }
+
+  const quoteLines = working.map((w): QuoteLine => {
+    const taxRate = w.line.taxRate ?? defaultTaxRate;
+    const net = taxMode === 'inclusive' ? netOfGross(w.amount, taxRate) : w.amount;
+    const tax = taxMode === 'inclusive' ? w.amount - net : percentOf(w.amount, taxRate);
+    return {
+      sku: w.line.sku,
+      quantity: w.line.quantity,
+      unitPrice: w.line.unitPrice,
+      listAmount: w.listAmount,
+      adjustments: w.adjustments,
+      discount: w.listAmount - w.amount,
+      taxRate,
+      net,
+      tax,
+      gross: net + tax,
+    };
+  });
+
+  const byRate = new Map<number, { rate: number; net: Minor; tax: Minor }>();
+  for (const l of quoteLines) {
+    const entry = byRate.get(l.taxRate) ?? { rate: l.taxRate, net: 0, tax: 0 };
+    entry.net += l.net;
+    entry.tax += l.tax;
+    byRate.set(l.taxRate, entry);
+  }
+
+  const sum = (pick: (l: QuoteLine) => Minor): Minor =>
+    quoteLines.reduce((total, l) => total + pick(l), 0);
+
+  return {
+    lines: quoteLines,
+    rules: outcomes,
+    listTotal: sum((l) => l.listAmount),
+    discountTotal: sum((l) => l.discount),
+    netTotal: sum((l) => l.net),
+    taxTotal: sum((l) => l.tax),
+    total: sum((l) => l.gross),
+    taxes: [...byRate.values()].sort((a, b) => a.rate - b.rate),
+  };
+}
+
+function lineDiscount(rule: LineRule, w: WorkingLine): Minor {
+  const quantity = w.line.quantity;
+  switch (rule.kind) {
+    case 'percentOff':
+      return percentOf(w.amount, rule.rate);
+    case 'amountOffUnit':
+      return rule.amount * quantity;
+    case 'tieredPrice': {
+      let unitPrice: Minor | undefined;
+      let reached = -1;
+      for (const tier of rule.tiers) {
+        if (tier.minQuantity <= quantity && tier.minQuantity > reached) {
+          reached = tier.minQuantity;
+          unitPrice = tier.unitPrice;
+        }
+      }
+      // A tier is a ceiling: it never makes a line dearer than it already is.
+      return unitPrice === undefined ? 0 : w.amount - unitPrice * quantity;
+    }
+    case 'buyXGetY': {
+      const freeUnits = Math.floor(quantity / (rule.buy + rule.free)) * rule.free;
+      return freeUnits === 0 ? 0 : divideRounded(w.amount * freeUnits, quantity);
+    }
+  }
+}
+
+function isLineRule(rule: Rule): rule is LineRule {
+  return rule.kind !== 'cartPercentOff' && rule.kind !== 'cartAmountOff';
+}
+
+function isCartRule(rule: Rule): rule is CartRule {
+  return !isLineRule(rule);
+}
+
+function matches(target: Target | undefined, line: CartLine): boolean {
+  if (target === undefined) return true;
+  const { skus, tags } = target;
+  if (skus === undefined && tags === undefined) return true;
+  if (skus?.includes(line.sku) === true) return true;
+  return tags?.some((tag) => line.tags?.includes(tag) === true) === true;
+}
+
+function validAt(rule: Rule, at: Date): boolean {
+  const time = at.getTime();
+  if (rule.validFrom !== undefined && time < Date.parse(rule.validFrom)) return false;
+  if (rule.validUntil !== undefined && time >= Date.parse(rule.validUntil)) return false;
+  return true;
+}
+
+function checkLine(line: CartLine): void {
+  if (line.sku === '') throw new PricingError('a line needs a sku');
+  assertWhole(line.unitPrice, `line ${line.sku}: unitPrice`);
+  assertWhole(line.quantity, `line ${line.sku}: quantity`, 1);
+  if (line.taxRate !== undefined) assertWhole(line.taxRate, `line ${line.sku}: taxRate`);
+}
+
+function checkRules(rules: readonly Rule[]): void {
+  const seen = new Set<string>();
+  for (const rule of rules) {
+    const name = `rule ${rule.id}`;
+    if (rule.id === '') throw new PricingError('a rule needs an id');
+    if (seen.has(rule.id)) throw new PricingError(`${name}: the id is used twice`);
+    seen.add(rule.id);
+    for (const key of ['validFrom', 'validUntil'] as const) {
+      const value = rule[key];
+      if (value !== undefined && Number.isNaN(Date.parse(value))) {
+        throw new PricingError(`${name}: ${key} is not a date: ${value}`);
+      }
+    }
+    switch (rule.kind) {
+      case 'percentOff':
+      case 'cartPercentOff':
+        assertWhole(rule.rate, `${name}: rate`);
+        if (rule.rate > 10_000) throw new PricingError(`${name}: rate is more than 100 %`);
+        break;
+      case 'amountOffUnit':
+      case 'cartAmountOff':
+        assertWhole(rule.amount, `${name}: amount`);
+        break;
+      case 'tieredPrice':
+        for (const tier of rule.tiers) {
+          assertWhole(tier.minQuantity, `${name}: minQuantity`, 1);
+          assertWhole(tier.unitPrice, `${name}: unitPrice`);
+        }
+        break;
+      case 'buyXGetY':
+        assertWhole(rule.buy, `${name}: buy`, 1);
+        assertWhole(rule.free, `${name}: free`, 1);
+        break;
+      default: {
+        const unknown: never = rule;
+        throw new PricingError(`unknown rule kind: ${JSON.stringify(unknown)}`);
+      }
+    }
+    if (rule.kind === 'cartPercentOff' || rule.kind === 'cartAmountOff') {
+      if (rule.minAmount !== undefined) assertWhole(rule.minAmount, `${name}: minAmount`);
+    }
+  }
+}
