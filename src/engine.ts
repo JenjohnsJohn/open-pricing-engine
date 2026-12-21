@@ -12,6 +12,7 @@ import type {
   CartLine,
   CartRule,
   CheapestFreeRule,
+  GiftFromAmountRule,
   GiftWithRule,
   LineRule,
   PriceOptions,
@@ -78,11 +79,15 @@ export function price(
       record(rule, 'notValidNow');
       continue;
     }
+    if (rule.kind === 'giftFromAmount' && spentTowards(rule, working) < rule.minAmount) {
+      record(rule, 'belowMinimum');
+      continue;
+    }
     let taken = 0;
     let blocked = false;
     const open: WorkingLine[] = [];
     // A gift rule changes its gift lines; the lines it counts stay as they are.
-    const changes = rule.kind === 'giftWith' ? rule.gift : rule.target;
+    const changes = isGiftRule(rule) ? rule.gift : rule.target;
     for (const w of working) {
       if (!matches(changes, w.line)) continue;
       if (w.closed || (rule.exclusive === true && w.adjustments.length > 0)) {
@@ -98,7 +103,9 @@ export function price(
           ? bundlePrice(rule, open)
           : rule.kind === 'giftWith'
             ? giftWith(rule, working, open)
-            : open.map((w) => lineDiscount(rule, w));
+            : rule.kind === 'giftFromAmount'
+              ? freeUnits(open, rule.free)
+              : open.map((w) => lineDiscount(rule, w));
     open.forEach((w, i) => {
       const off = Math.min(discounts[i] ?? 0, w.amount);
       if (off <= 0) return;
@@ -254,10 +261,31 @@ function giftWith(
   all: readonly WorkingLine[],
   gifts: readonly WorkingLine[],
 ): Minor[] {
-  const bought = all
-    .filter((w) => matches(rule.target, w.line) && !matches(rule.gift, w.line))
-    .reduce((sum, w) => sum + w.line.quantity, 0);
+  const bought = earning(rule, all).reduce((sum, w) => sum + w.line.quantity, 0);
   return freeUnits(gifts, Math.floor(bought / rule.buy) * rule.free);
+}
+
+/**
+ * What the lines that earn a `giftFromAmount` gift cost right now: after the
+ * line rules that ran before this one, before any cart rule.
+ */
+function spentTowards(rule: GiftFromAmountRule, all: readonly WorkingLine[]): Minor {
+  const spent = earning(rule, all).reduce((sum, w) => sum + w.amount, 0);
+  if (!Number.isSafeInteger(spent)) {
+    throw new PricingError(`rule ${rule.id}: amount is too large to calculate exactly`);
+  }
+  return spent;
+}
+
+type GiftRule = GiftWithRule | GiftFromAmountRule;
+
+function isGiftRule(rule: LineRule): rule is GiftRule {
+  return rule.kind === 'giftWith' || rule.kind === 'giftFromAmount';
+}
+
+/** The lines that earn a gift: the target matches them and the gift does not. */
+function earning(rule: GiftRule, all: readonly WorkingLine[]): WorkingLine[] {
+  return all.filter((w) => matches(rule.target, w.line) && !matches(rule.gift, w.line));
 }
 
 /**
@@ -329,7 +357,7 @@ function bundlePrice(rule: BundlePriceRule, lines: readonly WorkingLine[]): Mino
 }
 
 function lineDiscount(
-  rule: Exclude<LineRule, CheapestFreeRule | BundlePriceRule | GiftWithRule>,
+  rule: Exclude<LineRule, CheapestFreeRule | BundlePriceRule | GiftRule>,
   w: WorkingLine,
 ): Minor {
   const quantity = w.line.quantity;
@@ -431,8 +459,10 @@ function checkRules(rules: readonly Rule[]): void {
         assertWhole(rule.size, `${name}: size`, 2);
         assertWhole(rule.price, `${name}: price`);
         break;
-      case 'giftWith': {
-        assertWhole(rule.buy, `${name}: buy`, 1);
+      case 'giftWith':
+      case 'giftFromAmount': {
+        if (rule.kind === 'giftWith') assertWhole(rule.buy, `${name}: buy`, 1);
+        else assertWhole(rule.minAmount, `${name}: minAmount`, 1);
         assertWhole(rule.free, `${name}: free`, 1);
         // Rules can come from JSON, where the type does not make `gift` required.
         const gift = rule.gift as Target | undefined;

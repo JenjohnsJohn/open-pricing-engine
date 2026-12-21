@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 – 2026-12-21
+
+- `giftFromAmount`: a gift from an amount on. When the targeted lines together cost at least
+  `minAmount`, `free` units on the `gift` lines cost nothing ("spend 30.00 on beans, get a mug
+  free"). The amount is what the lines cost when the rule runs; the gift is earned once; while
+  the amount is not reached the rule reports `belowMinimum`.
+- `validateRules` knows the new kind.
+
 ## 0.6.0 – 2026-12-21
 
 - `giftWith`: a gift with a purchase. For every `buy` units on the targeted lines, `free` units on

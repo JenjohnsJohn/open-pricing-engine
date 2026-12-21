@@ -111,6 +111,10 @@ const kinds: Record<Rule['kind'], { fields: Record<string, Check>; required: str
     fields: { buy: whole(1), gift, free: whole(1) },
     required: ['buy', 'gift', 'free'],
   },
+  giftFromAmount: {
+    fields: { minAmount: whole(1), gift, free: whole(1) },
+    required: ['minAmount', 'gift', 'free'],
+  },
   cartPercentOff: {
     fields: { rate: whole(0, 10_000), minAmount: whole(0) },
     required: ['rate'],

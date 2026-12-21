@@ -496,6 +496,141 @@ describe('gift with a purchase', () => {
   });
 });
 
+describe('gift from an amount on', () => {
+  const beans: CartLine = { sku: 'beans', unitPrice: 1190, quantity: 3, tags: ['retail'] };
+  const mug: CartLine = { sku: 'mug', unitPrice: 900, quantity: 1, tags: ['gifts'] };
+  const mugFrom30: Rule = {
+    id: 'mug',
+    kind: 'giftFromAmount',
+    minAmount: 3000,
+    free: 1,
+    target: { skus: ['beans'] },
+    gift: { skus: ['mug'] },
+  };
+
+  test('the gift is free once the amount is reached', () => {
+    const quote = price([beans, mug], [mugFrom30], { at });
+    assert.deepEqual(quote.lines.map((l) => l.discount), [0, 900]);
+    assert.deepEqual(quote.lines[1]?.adjustments, [{ ruleId: 'mug', amount: 900 }]);
+    assert.deepEqual(quote.rules, [{ ruleId: 'mug', status: 'applied', amount: 900 }]);
+    assert.equal(quote.total, 3570);
+    assertAddsUp(quote);
+  });
+
+  test('reports belowMinimum while the amount is not reached', () => {
+    const quote = price([{ ...beans, quantity: 2 }, mug], [mugFrom30], { at });
+    assert.deepEqual(quote.rules, [{ ruleId: 'mug', status: 'belowMinimum', amount: 0 }]);
+    assert.equal(quote.total, 3280);
+  });
+
+  test('the amount itself is enough', () => {
+    const exact: Rule = { ...mugFrom30, minAmount: 3570 };
+    assert.equal(price([beans, mug], [exact], { at }).rules[0]?.status, 'applied');
+    const oneMore: Rule = { ...mugFrom30, minAmount: 3571 };
+    assert.equal(price([beans, mug], [oneMore], { at }).rules[0]?.status, 'belowMinimum');
+  });
+
+  test('is earned once, however far the amount is passed', () => {
+    const quote = price([{ ...beans, quantity: 9 }, { ...mug, quantity: 3 }], [mugFrom30], { at });
+    assert.equal(quote.lines[1]?.discount, 900);
+    assertAddsUp(quote);
+  });
+
+  test('free says how many units the gift is', () => {
+    const two: Rule = { ...mugFrom30, free: 2 };
+    const quote = price([beans, { ...mug, quantity: 3 }], [two], { at });
+    assert.equal(quote.lines[1]?.discount, 1800);
+    // Never more units than the cart holds.
+    assert.equal(price([beans, mug], [two], { at }).lines[1]?.discount, 900);
+  });
+
+  test('does not put the gift into the cart', () => {
+    const quote = price([beans], [mugFrom30], { at });
+    assert.equal(quote.lines.length, 1);
+    assert.deepEqual(quote.rules, [{ ruleId: 'mug', status: 'noEffect', amount: 0 }]);
+  });
+
+  test('the amount is what the lines cost after earlier line rules', () => {
+    const tenOff: Rule = { id: 'ten', kind: 'percentOff', rate: 1000, target: { skus: ['beans'] } };
+    // 3570 - 357 = 3213 counts when the discount goes first ...
+    const after: Rule = { ...mugFrom30, minAmount: 3500 };
+    const quote = price([beans, mug], [tenOff, after], { at });
+    assert.deepEqual(quote.rules.map((r) => r.status), ['applied', 'belowMinimum']);
+    // ... and 3570 when the gift rule has the higher priority.
+    const first = price([beans, mug], [tenOff, { ...after, priority: 1 }], { at });
+    assert.deepEqual(first.rules.map((r) => r.status), ['applied', 'applied']);
+    assert.equal(first.lines[1]?.discount, 900);
+    assertAddsUp(first);
+  });
+
+  test('a cart rule does not lower the amount', () => {
+    const cart: Rule = { id: 'cart', kind: 'cartAmountOff', amount: 1000 };
+    const quote = price([beans, mug], [cart, mugFrom30], { at });
+    assert.deepEqual(quote.rules.map((r) => [r.ruleId, r.status]), [
+      ['mug', 'applied'],
+      ['cart', 'applied'],
+    ]);
+    assertAddsUp(quote);
+  });
+
+  test('a gift line never counts towards the amount', () => {
+    const anything: Rule = { id: 'any', kind: 'giftFromAmount', minAmount: 3000, free: 1, gift: { tags: ['gifts'] } };
+    const mugs = { ...mug, quantity: 4 };
+    // 3600 of mugs and 1190 of beans: only the beans count.
+    const quote = price([{ ...beans, quantity: 1 }, mugs], [anything], { at });
+    assert.equal(quote.rules[0]?.status, 'belowMinimum');
+    assert.equal(price([beans, mugs], [anything], { at }).lines[1]?.discount, 900);
+  });
+
+  test('the cheapest gift unit is the free one', () => {
+    const cup: CartLine = { sku: 'cup', unitPrice: 600, quantity: 1, tags: ['gifts'] };
+    const either: Rule = { ...mugFrom30, gift: { tags: ['gifts'] } };
+    const quote = price([beans, mug, cup], [either], { at });
+    assert.deepEqual(quote.lines.map((l) => l.discount), [0, 0, 600]);
+  });
+
+  test('exclusive rules: only the gift line matters', () => {
+    const beansOff: Rule = { id: 'x', kind: 'percentOff', rate: 500, exclusive: true, target: { skus: ['beans'] } };
+    const onBeans = price([beans, mug], [beansOff, { ...mugFrom30, minAmount: 3000 }], { at });
+    assert.equal(onBeans.lines[1]?.discount, 900);
+    const mugOff: Rule = { id: 'x', kind: 'percentOff', rate: 500, exclusive: true, target: { skus: ['mug'] } };
+    const onMug = price([beans, mug], [mugOff, mugFrom30], { at });
+    assert.deepEqual(onMug.rules[1], { ruleId: 'mug', status: 'blocked', amount: 0 });
+    assertAddsUp(onMug);
+  });
+
+  test('below the amount wins over blocked', () => {
+    const mugOff: Rule = { id: 'x', kind: 'percentOff', rate: 500, exclusive: true, target: { skus: ['mug'] } };
+    const quote = price([{ ...beans, quantity: 1 }, mug], [mugOff, mugFrom30], { at });
+    assert.equal(quote.rules[1]?.status, 'belowMinimum');
+  });
+
+  test('with tax, the free gift carries none', () => {
+    const quote = price(
+      [{ ...beans, taxRate: 700 }, { ...mug, taxRate: 1900 }],
+      [mugFrom30],
+      { at, taxMode: 'inclusive' },
+    );
+    assert.deepEqual(quote.lines[1] && [quote.lines[1].net, quote.lines[1].tax], [0, 0]);
+    assertAddsUp(quote);
+  });
+
+  test('needs an amount and a free count of at least one and a gift that names something', () => {
+    const gift = { skus: ['mug'] };
+    const bad: Rule[] = [
+      { id: 'r', kind: 'giftFromAmount', minAmount: 0, free: 1, gift },
+      { id: 'r', kind: 'giftFromAmount', minAmount: 29.99, free: 1, gift },
+      { id: 'r', kind: 'giftFromAmount', minAmount: 3000, free: 0, gift },
+      { id: 'r', kind: 'giftFromAmount', minAmount: 3000, free: 1, gift: {} },
+    ];
+    for (const rule of bad) {
+      assert.throws(() => price([beans, mug], [rule], { at }), PricingError);
+    }
+    const noGift = { id: 'r', kind: 'giftFromAmount', minAmount: 3000, free: 1 } as unknown as Rule;
+    assert.throws(() => price([beans, mug], [noGift], { at }), /gift needs at least one sku/);
+  });
+});
+
 describe('validity', () => {
   const rule: Rule = {
     id: 'june',
