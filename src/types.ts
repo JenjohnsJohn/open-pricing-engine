@@ -1,0 +1,143 @@
+import type { BasisPoints, Minor } from './money.js';
+
+export interface CartLine {
+  sku: string;
+  /** Price of one unit, in minor units. */
+  unitPrice: Minor;
+  quantity: number;
+  /** Free-form labels a rule can aim at, for example a category. */
+  tags?: readonly string[];
+  /** Tax rate of this line. Falls back to `PriceOptions.defaultTaxRate`. */
+  taxRate?: BasisPoints;
+}
+
+/** Which lines a rule is for. A rule without a target is for every line. */
+export interface Target {
+  skus?: readonly string[];
+  tags?: readonly string[];
+}
+
+interface RuleBase {
+  /** Shows up in the quote next to every amount this rule caused. */
+  id: string;
+  /** Rules with a higher priority go first. Default 0; equal priorities keep the given order. */
+  priority?: number;
+  /**
+   * An exclusive rule does not combine with other rules of its level: it is
+   * left out when an earlier rule already changed the line (or the cart), and
+   * once it has applied, later rules of that level are left out.
+   */
+  exclusive?: boolean;
+  /** ISO 8601 instant from which the rule is valid (inclusive). */
+  validFrom?: string;
+  /** ISO 8601 instant at which the rule ends (exclusive). */
+  validUntil?: string;
+  target?: Target;
+}
+
+/** A share off the line: 1000 basis points are 10 % off. */
+export interface PercentOffRule extends RuleBase {
+  kind: 'percentOff';
+  rate: BasisPoints;
+}
+
+/** A fixed amount off every unit, never below zero. */
+export interface AmountOffUnitRule extends RuleBase {
+  kind: 'amountOffUnit';
+  amount: Minor;
+}
+
+/** A unit price that depends on the quantity; the highest tier reached counts. */
+export interface TieredPriceRule extends RuleBase {
+  kind: 'tieredPrice';
+  tiers: readonly { minQuantity: number; unitPrice: Minor }[];
+}
+
+/** For every `buy` paid units, `free` more units cost nothing ("3 for 2" is buy 2, free 1). */
+export interface BuyXGetYRule extends RuleBase {
+  kind: 'buyXGetY';
+  buy: number;
+  free: number;
+}
+
+/** A share off the targeted lines together, from a minimum amount on. */
+export interface CartPercentOffRule extends RuleBase {
+  kind: 'cartPercentOff';
+  rate: BasisPoints;
+  minAmount?: Minor;
+}
+
+/** A fixed amount off the targeted lines together, spread over them by their amounts. */
+export interface CartAmountOffRule extends RuleBase {
+  kind: 'cartAmountOff';
+  amount: Minor;
+  minAmount?: Minor;
+}
+
+export type LineRule = PercentOffRule | AmountOffUnitRule | TieredPriceRule | BuyXGetYRule;
+export type CartRule = CartPercentOffRule | CartAmountOffRule;
+export type Rule = LineRule | CartRule;
+
+export interface PriceOptions {
+  /** The moment the cart is priced at; decides which rules are valid. Default: now. */
+  at?: Date;
+  /**
+   * `exclusive`: prices are net and tax is added. `inclusive`: prices already
+   * contain tax and the tax part is worked out of them. Default `exclusive`.
+   */
+  taxMode?: 'exclusive' | 'inclusive';
+  /** Tax rate for lines that carry none. Default 0. */
+  defaultTaxRate?: BasisPoints;
+}
+
+export interface Adjustment {
+  ruleId: string;
+  /** What the rule took off this line, always more than zero. */
+  amount: Minor;
+}
+
+export interface QuoteLine {
+  sku: string;
+  quantity: number;
+  unitPrice: Minor;
+  /** `unitPrice * quantity`, before any rule. */
+  listAmount: Minor;
+  adjustments: Adjustment[];
+  discount: Minor;
+  taxRate: BasisPoints;
+  net: Minor;
+  tax: Minor;
+  gross: Minor;
+}
+
+export type RuleStatus =
+  /** The rule took something off; `amount` says how much in total. */
+  | 'applied'
+  /** The pricing moment is outside `validFrom` / `validUntil`. */
+  | 'notValidNow'
+  /** No line matches the target, or the rule would not lower any matching line. */
+  | 'noEffect'
+  /** A cart rule whose `minAmount` was not reached. */
+  | 'belowMinimum'
+  /** Left out because of an exclusive rule. */
+  | 'blocked';
+
+export interface RuleOutcome {
+  ruleId: string;
+  status: RuleStatus;
+  amount: Minor;
+}
+
+export interface Quote {
+  lines: QuoteLine[];
+  /** One entry per rule, in the order the rules were tried. */
+  rules: RuleOutcome[];
+  listTotal: Minor;
+  discountTotal: Minor;
+  netTotal: Minor;
+  taxTotal: Minor;
+  /** What the customer pays. */
+  total: Minor;
+  /** Tax per rate, lowest rate first; rates with no lines are not listed. */
+  taxes: { rate: BasisPoints; net: Minor; tax: Minor }[];
+}
