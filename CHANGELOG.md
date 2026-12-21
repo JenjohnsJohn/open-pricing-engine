@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 – 2026-12-21
+
+- `bundleSlots`: a set with slots for a fixed price. One unit from every slot costs `price`
+  together ("one main, one side and one drink for 10.00"). The dearest units of each slot go into
+  the sets; sets are made from the top and stop at the first one that would cost more than its
+  units do. A line fills the first slot that matches it.
+- `validateRules` and the JSON Schema know the new kind: at least two slots, each naming a sku or
+  a tag.
+
 ## 0.8.0 – 2026-12-21
 
 - `rulesSchema()` returns the rule list as a JSON Schema (draft 2020-12), for editors, forms and
