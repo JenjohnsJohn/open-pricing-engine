@@ -36,8 +36,8 @@ interface WorkingLine {
  * Line rules run first, each on what the earlier ones left of a line; cart
  * rules then run on the lines together and their discount is spread back over
  * the lines, so every line of the quote adds up on its own. Tax is worked out
- * per line at the end. The function has no state and does not read the clock
- * when `options.at` is given.
+ * at the end, rounded per line or per rate (`options.taxRounding`). The
+ * function has no state and does not read the clock when `options.at` is given.
  */
 export function price(
   lines: readonly CartLine[],
@@ -46,6 +46,7 @@ export function price(
 ): Quote {
   const at = options.at ?? new Date();
   const taxMode = options.taxMode ?? 'exclusive';
+  const taxRounding = options.taxRounding ?? 'line';
   const defaultTaxRate = options.defaultTaxRate ?? 0;
   assertWhole(defaultTaxRate, 'defaultTaxRate');
 
@@ -127,10 +128,15 @@ export function price(
     record(rule, 'applied', off);
   }
 
-  const quoteLines = working.map((w): QuoteLine => {
-    const taxRate = w.line.taxRate ?? defaultTaxRate;
-    const net = taxMode === 'inclusive' ? netOfGross(w.amount, taxRate) : w.amount;
-    const tax = taxMode === 'inclusive' ? w.amount - net : percentOf(w.amount, taxRate);
+  const taxRates = working.map((w) => w.line.taxRate ?? defaultTaxRate);
+  const taxParts =
+    taxRounding === 'rate'
+      ? taxPerRate(working, taxRates, taxMode)
+      : working.map((w, i) => taxOf(w.amount, taxRates[i] ?? 0, taxMode));
+
+  const quoteLines = working.map((w, i): QuoteLine => {
+    const tax = taxParts[i] ?? 0;
+    const net = taxMode === 'inclusive' ? w.amount - tax : w.amount;
     return {
       sku: w.line.sku,
       quantity: w.line.quantity,
@@ -138,7 +144,7 @@ export function price(
       listAmount: w.listAmount,
       adjustments: w.adjustments,
       discount: w.listAmount - w.amount,
-      taxRate,
+      taxRate: taxRates[i] ?? 0,
       net,
       tax,
       gross: net + tax,
@@ -166,6 +172,44 @@ export function price(
     total: sum((l) => l.gross),
     taxes: [...byRate.values()].sort((a, b) => a.rate - b.rate),
   };
+}
+
+type TaxMode = NonNullable<PriceOptions['taxMode']>;
+
+/** The tax on an amount, or the tax contained in it when prices are inclusive. */
+function taxOf(amount: Minor, rate: number, mode: TaxMode): Minor {
+  return mode === 'inclusive' ? amount - netOfGross(amount, rate) : percentOf(amount, rate);
+}
+
+/**
+ * Tax rounded once per rate: the lines of a rate are added up, the tax of
+ * that sum is rounded, and the result is split over the lines by their
+ * amounts so that each line still carries its own part.
+ */
+function taxPerRate(
+  working: readonly WorkingLine[],
+  rates: readonly number[],
+  mode: TaxMode,
+): Minor[] {
+  const groups = new Map<number, number[]>();
+  rates.forEach((rate, i) => {
+    const group = groups.get(rate);
+    if (group === undefined) groups.set(rate, [i]);
+    else group.push(i);
+  });
+  const parts = working.map(() => 0);
+  for (const [rate, indexes] of groups) {
+    const amounts = indexes.map((i) => working[i]?.amount ?? 0);
+    const base = amounts.reduce((sum, amount) => sum + amount, 0);
+    if (!Number.isSafeInteger(base)) {
+      throw new PricingError('cart amount is too large to calculate exactly');
+    }
+    const shares = allocate(taxOf(base, rate, mode), amounts);
+    indexes.forEach((index, k) => {
+      parts[index] = shares[k] ?? 0;
+    });
+  }
+  return parts;
 }
 
 function lineDiscount(rule: LineRule, w: WorkingLine): Minor {
