@@ -76,7 +76,9 @@ const texts: Field = {
       issues.push({ path, message: 'must be a list of texts' });
       return;
     }
-    value.forEach((item, index) => text.check(item, `${path}[${index}]`, issues));
+    value.forEach((item, index) => {
+      text.check(item, `${path}[${index}]`, issues);
+    });
   },
   schema: { type: 'array', items: text.schema },
 };
@@ -121,7 +123,9 @@ const slots: Field = {
       issues.push({ path, message: 'must be a list with at least two slots' });
       return;
     }
-    value.forEach((slot, index) => gift.check(slot, `${path}[${index}]`, issues));
+    value.forEach((slot, index) => {
+      gift.check(slot, `${path}[${index}]`, issues);
+    });
   },
   schema: { type: 'array', minItems: 2, items: gift.schema },
 };
