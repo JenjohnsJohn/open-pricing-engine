@@ -5,7 +5,7 @@
 Prices a cart from declarative rules – discounts, quantity tiers, "3 for 2", cart offers and tax –
 and says for every cent which rule it came from. TypeScript, no runtime dependencies, no state.
 
-> Status: 0.2.0. The rule format may still change. Not published to npm.
+> Status: 0.3.0. The rule format may still change. Not published to npm.
 
 ## Why
 
