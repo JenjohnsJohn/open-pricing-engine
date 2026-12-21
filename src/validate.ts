@@ -95,6 +95,7 @@ const kinds: Record<Rule['kind'], { fields: Record<string, Check>; required: str
     fields: { groupSize: whole(2), free: whole(1) },
     required: ['groupSize', 'free'],
   },
+  bundlePrice: { fields: { size: whole(2), price: whole(0) }, required: ['size', 'price'] },
   cartPercentOff: {
     fields: { rate: whole(0, 10_000), minAmount: whole(0) },
     required: ['rate'],
