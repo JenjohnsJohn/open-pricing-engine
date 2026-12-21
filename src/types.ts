@@ -60,6 +60,17 @@ export interface BuyXGetYRule extends RuleBase {
   free: number;
 }
 
+/**
+ * Mix and match: the units of the targeted lines are counted together, and
+ * for every `groupSize` of them the `free` cheapest units of all cost nothing
+ * ("3 for 2, cheapest free" is groupSize 3, free 1).
+ */
+export interface CheapestFreeRule extends RuleBase {
+  kind: 'cheapestFree';
+  groupSize: number;
+  free: number;
+}
+
 /** A share off the targeted lines together, from a minimum amount on. */
 export interface CartPercentOffRule extends RuleBase {
   kind: 'cartPercentOff';
@@ -74,7 +85,12 @@ export interface CartAmountOffRule extends RuleBase {
   minAmount?: Minor;
 }
 
-export type LineRule = PercentOffRule | AmountOffUnitRule | TieredPriceRule | BuyXGetYRule;
+export type LineRule =
+  | PercentOffRule
+  | AmountOffUnitRule
+  | TieredPriceRule
+  | BuyXGetYRule
+  | CheapestFreeRule;
 export type CartRule = CartPercentOffRule | CartAmountOffRule;
 export type Rule = LineRule | CartRule;
 
