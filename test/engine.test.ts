@@ -264,6 +264,113 @@ describe('tax', () => {
   });
 });
 
+describe('tax rounded per rate', () => {
+  const rolls: CartLine[] = [
+    { sku: 'roll', unitPrice: 99, quantity: 1, taxRate: 1900 },
+    { sku: 'pretzel', unitPrice: 99, quantity: 1, taxRate: 1900 },
+    { sku: 'bun', unitPrice: 99, quantity: 1, taxRate: 1900 },
+  ];
+
+  test('per line is the default and rounds every line on its own', () => {
+    const quote = price(rolls, [], { at });
+    // 99 * 19 % = 18.81 -> 19, three times
+    assert.deepEqual(quote.lines.map((l) => l.tax), [19, 19, 19]);
+    assert.equal(quote.taxTotal, 57);
+    assert.deepEqual(quote, price(rolls, [], { at, taxRounding: 'line' }));
+    assertAddsUp(quote);
+  });
+
+  test('exclusive: the tax of a rate is the rate applied to its net total', () => {
+    const quote = price(rolls, [], { at, taxRounding: 'rate' });
+    // 297 * 19 % = 56.43 -> 56, spread over three equal lines
+    assert.deepEqual(quote.taxes, [{ rate: 1900, net: 297, tax: 56 }]);
+    assert.deepEqual(quote.lines.map((l) => l.tax), [19, 19, 18]);
+    assert.deepEqual(quote.lines.map((l) => l.net), [99, 99, 99]);
+    assert.equal(quote.total, 353);
+    assertAddsUp(quote);
+  });
+
+  test('inclusive: the total stays the same, only the split into net and tax moves', () => {
+    const perLine = price(rolls, [], { at, taxMode: 'inclusive' });
+    const perRate = price(rolls, [], { at, taxMode: 'inclusive', taxRounding: 'rate' });
+    // per line: 99 / 1.19 = 83.19 -> 83 net, 16 tax, three times
+    assert.equal(perLine.taxTotal, 48);
+    // per rate: 297 / 1.19 = 249.58 -> 250 net, 47 tax
+    assert.deepEqual(perRate.taxes, [{ rate: 1900, net: 250, tax: 47 }]);
+    assert.deepEqual(perRate.lines.map((l) => l.gross), [99, 99, 99]);
+    assert.equal(perRate.total, perLine.total);
+    assertAddsUp(perRate);
+  });
+
+  test('rates are rounded separately and lines keep their order', () => {
+    const mixed: CartLine[] = [
+      { sku: 'a', unitPrice: 99, quantity: 1, taxRate: 1900 },
+      { sku: 'b', unitPrice: 105, quantity: 1, taxRate: 700 },
+      { sku: 'c', unitPrice: 99, quantity: 2, taxRate: 1900 },
+      { sku: 'd', unitPrice: 105, quantity: 1 },
+    ];
+    const quote = price(mixed, [], { at, taxRounding: 'rate', defaultTaxRate: 700 });
+    // 7 %: 210 -> 14.7 -> 15; 19 %: 297 -> 56.43 -> 56
+    assert.deepEqual(quote.taxes, [
+      { rate: 700, net: 210, tax: 15 },
+      { rate: 1900, net: 297, tax: 56 },
+    ]);
+    assert.deepEqual(quote.lines.map((l) => [l.sku, l.tax]), [
+      ['a', 19],
+      ['b', 8],
+      ['c', 37],
+      ['d', 7],
+    ]);
+    assertAddsUp(quote);
+  });
+
+  test('works on the amounts the rules left, and a free line carries no tax', () => {
+    const cart: CartLine[] = [
+      { sku: 'gift', unitPrice: 500, quantity: 1, taxRate: 1900 },
+      { sku: 'mug', unitPrice: 1299, quantity: 1, taxRate: 1900 },
+    ];
+    const rules: Rule[] = [
+      { id: 'gift-free', kind: 'percentOff', rate: 10_000, target: { skus: ['gift'] } },
+      { id: 'ten-off', kind: 'cartPercentOff', rate: 1000 },
+    ];
+    const quote = price(cart, rules, { at, taxRounding: 'rate' });
+    // mug: 1299 - 130 = 1169; 19 % = 222.11 -> 222
+    assert.deepEqual(quote.lines.map((l) => [l.net, l.tax]), [
+      [0, 0],
+      [1169, 222],
+    ]);
+    assertAddsUp(quote);
+  });
+
+  test('a rate of zero and an empty cart', () => {
+    assert.equal(price([coffee, cake], [], { at, taxRounding: 'rate' }).taxTotal, 0);
+    assert.deepEqual(price([], [], { at, taxRounding: 'rate' }).taxes, []);
+  });
+
+  test('stays within the rounding of the lines, and every rate adds up', () => {
+    const lines: CartLine[] = Array.from({ length: 40 }, (_, i) => ({
+      sku: `sku-${i}`,
+      unitPrice: 37 + ((i * 53) % 211),
+      quantity: 1 + (i % 4),
+      taxRate: i % 3 === 0 ? 700 : 1900,
+    }));
+    for (const taxMode of ['exclusive', 'inclusive'] as const) {
+      const perLine = price(lines, [], { at, taxMode });
+      const perRate = price(lines, [], { at, taxMode, taxRounding: 'rate' });
+      assertAddsUp(perRate);
+      // Each line can be off by half a cent one way, each rate by half a cent the other.
+      const difference = Math.abs(perRate.taxTotal - perLine.taxTotal);
+      assert.ok(difference * 2 <= lines.length + perRate.taxes.length);
+      for (const group of perRate.taxes) {
+        const sum = perRate.lines
+          .filter((l) => l.taxRate === group.rate)
+          .reduce((total, l) => total + l.tax, 0);
+        assert.equal(sum, group.tax);
+      }
+    }
+  });
+});
+
 describe('invalid input', () => {
   const bad = (lines: CartLine[], rules: Rule[] = []): void => {
     assert.throws(() => price(lines, rules, { at }), PricingError);
