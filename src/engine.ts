@@ -10,6 +10,7 @@ import {
 import type {
   CartLine,
   CartRule,
+  CheapestFreeRule,
   LineRule,
   PriceOptions,
   Quote,
@@ -77,19 +78,27 @@ export function price(
     }
     let taken = 0;
     let blocked = false;
+    const open: WorkingLine[] = [];
     for (const w of working) {
       if (!matches(rule.target, w.line)) continue;
       if (w.closed || (rule.exclusive === true && w.adjustments.length > 0)) {
         blocked = true;
         continue;
       }
-      const off = Math.min(lineDiscount(rule, w), w.amount);
-      if (off <= 0) continue;
+      open.push(w);
+    }
+    const discounts =
+      rule.kind === 'cheapestFree'
+        ? cheapestFree(rule, open)
+        : open.map((w) => lineDiscount(rule, w));
+    open.forEach((w, i) => {
+      const off = Math.min(discounts[i] ?? 0, w.amount);
+      if (off <= 0) return;
       w.amount -= off;
       w.adjustments.push({ ruleId: rule.id, amount: off });
       w.closed = rule.exclusive === true;
       taken += off;
-    }
+    });
     record(rule, taken > 0 ? 'applied' : blocked ? 'blocked' : 'noEffect', taken);
   }
 
@@ -212,7 +221,37 @@ function taxPerRate(
   return parts;
 }
 
-function lineDiscount(rule: LineRule, w: WorkingLine): Minor {
+/**
+ * What a mix-and-match rule takes off each of the given lines.
+ *
+ * The lines' units are counted together. The free units are the cheapest of
+ * all of them, by what a unit costs after the earlier rules; lines with the
+ * same unit amount give theirs in cart order.
+ */
+function cheapestFree(rule: CheapestFreeRule, lines: readonly WorkingLine[]): Minor[] {
+  const units = lines.reduce((sum, w) => sum + w.line.quantity, 0);
+  let left = Math.floor(units / rule.groupSize) * rule.free;
+  const free = lines.map(() => 0);
+  const cheapestFirst = lines
+    .map((w, index) => ({ w, index }))
+    // a.amount / a.quantity < b.amount / b.quantity, without dividing.
+    .sort(
+      (a, b) =>
+        a.w.amount * b.w.line.quantity - b.w.amount * a.w.line.quantity || a.index - b.index,
+    );
+  for (const { w, index } of cheapestFirst) {
+    if (left === 0) break;
+    const take = Math.min(left, w.line.quantity);
+    free[index] = take;
+    left -= take;
+  }
+  return lines.map((w, i) => {
+    const freeUnits = free[i] ?? 0;
+    return freeUnits === 0 ? 0 : divideRounded(w.amount * freeUnits, w.line.quantity);
+  });
+}
+
+function lineDiscount(rule: Exclude<LineRule, CheapestFreeRule>, w: WorkingLine): Minor {
   const quantity = w.line.quantity;
   switch (rule.kind) {
     case 'percentOff':
@@ -300,6 +339,13 @@ function checkRules(rules: readonly Rule[]): void {
       case 'buyXGetY':
         assertWhole(rule.buy, `${name}: buy`, 1);
         assertWhole(rule.free, `${name}: free`, 1);
+        break;
+      case 'cheapestFree':
+        assertWhole(rule.groupSize, `${name}: groupSize`, 2);
+        assertWhole(rule.free, `${name}: free`, 1);
+        if (rule.free >= rule.groupSize) {
+          throw new PricingError(`${name}: free must be less than groupSize`);
+        }
         break;
       default: {
         const unknown: never = rule;
