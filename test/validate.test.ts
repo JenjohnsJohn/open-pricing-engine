@@ -33,6 +33,7 @@ describe('validateRules', () => {
       { id: 'g', kind: 'cartAmountOff', amount: 300, minAmount: 0 },
       { id: 'h', kind: 'bundlePrice', size: 3, price: 1000 },
       { id: 'i', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'], tags: ['gifts'] } },
+      { id: 'j', kind: 'giftFromAmount', minAmount: 3000, free: 1, gift: { skus: ['mug'] } },
     ];
     assert.deepEqual(validateRules(rules), []);
     assert.deepEqual(validateRules([]), []);
@@ -199,6 +200,27 @@ describe('validateRules', () => {
     );
   });
 
+  test('giftFromAmount: the amount, free and the gift are checked', () => {
+    const mug = { skus: ['mug'] };
+    assert.deepEqual(paths([{ id: 'a', kind: 'giftFromAmount', minAmount: 0, free: 0, gift: mug }]), [
+      'rules[0].minAmount',
+      'rules[0].free',
+    ]);
+    assert.deepEqual(paths([{ id: 'a', kind: 'giftFromAmount', free: 1 }]), [
+      'rules[0].minAmount',
+      'rules[0].gift',
+    ]);
+    assert.deepEqual(
+      validateRules([{ id: 'a', kind: 'giftFromAmount', minAmount: 3000, free: 1, gift: {} }]),
+      [{ path: 'rules[0].gift', message: 'must name at least one sku or tag' }],
+    );
+    // `buy` belongs to giftWith; here it is a field the kind does not have.
+    assert.deepEqual(
+      paths([{ id: 'a', kind: 'giftFromAmount', minAmount: 3000, buy: 2, free: 1, gift: mug }]),
+      ['rules[0].buy'],
+    );
+  });
+
   test('all problems of a list come back together, in order', () => {
     const rules = [
       { id: 'a', kind: 'percentOff', rate: 20_000 },
@@ -218,6 +240,7 @@ describe('validateRules', () => {
       { id: 'a', kind: 'tieredPrice', tiers: [{ minQuantity: 2, unitPrice: 300 }] },
       { id: 'b', kind: 'cheapestFree', groupSize: 2, free: 1, target: { tags: ['drinks'] } },
       { id: 'c', kind: 'cartAmountOff', amount: 100, minAmount: 100 },
+      { id: 'd', kind: 'giftFromAmount', minAmount: 500, free: 1, gift: { skus: ['mug'] } },
     ];
     assert.deepEqual(validateRules(rules), []);
     const lines = [{ sku: 'coffee', unitPrice: 350, quantity: 2, tags: ['drinks'] }];
