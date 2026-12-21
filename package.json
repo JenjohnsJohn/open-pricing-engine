@@ -23,6 +23,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test \"dist/test/*.test.js\"",
+    "lint": "biome lint --error-on-warnings",
     "example": "npm run build && node dist/example/checkout.js",
     "schema": "npm run build && node dist/scripts/write-schema.js"
   },
@@ -39,6 +40,7 @@
     "money"
   ],
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.0"
   }

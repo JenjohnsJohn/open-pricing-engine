@@ -71,7 +71,7 @@ describe('validateRules', () => {
     const issues = validateRules([{ id: 'a', kind: 'halfPrice', rate: 5000 }]);
     assert.equal(issues.length, 1);
     assert.equal(issues[0]?.path, 'rules[0].kind');
-    assert.match(issues[0]?.message ?? '', /percentOff, amountOffUnit/);
+    assert.match(issues[0].message, /percentOff, amountOffUnit/);
     assert.deepEqual(paths([{ id: 'a', kind: 7 }]), ['rules[0].kind', 'rules[0].kind']);
   });
 

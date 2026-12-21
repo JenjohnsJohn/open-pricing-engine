@@ -575,7 +575,7 @@ function checkRules(rules: readonly Rule[]): void {
         else assertWhole(rule.minAmount, `${name}: minAmount`, 1);
         assertWhole(rule.free, `${name}: free`, 1);
         // Rules can come from JSON, where the type does not make `gift` required.
-        if (!names(rule.gift as Target | undefined)) {
+        if (!names(rule.gift)) {
           throw new PricingError(`${name}: gift needs at least one sku or tag`);
         }
         break;

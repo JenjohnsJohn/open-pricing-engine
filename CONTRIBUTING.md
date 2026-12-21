@@ -7,11 +7,18 @@ Thanks for looking. This is a small engine with a narrow job, so a few rules kee
 ```sh
 npm install
 npm test          # type-check, build, run the tests
+npm run lint      # Biome, lint rules only
 npm run example   # price the café order in example/checkout.ts
 ```
 
 Node 22 or newer. There are no runtime dependencies and none should be added; the development
-dependencies are TypeScript and the Node types.
+dependencies are TypeScript, the Node types and Biome.
+
+CI runs the linter and the tests on every pull request. The linter is Biome with its recommended
+rules: one pinned package instead of a tree of plugins. `biome.jsonc` lists the one rule that is
+off and why. If a rule is in the way of correct code, change the config in the same pull request
+and say why, rather than silencing it on one line. The formatter is off; please keep to the style
+of the file you edit (two spaces, single quotes, 100 columns).
 
 ## What a change needs
 
