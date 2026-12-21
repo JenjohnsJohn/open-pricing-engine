@@ -337,6 +337,7 @@ issue – the call that shows it is the most useful report.
 ```sh
 npm install
 npm test        # type-check, build, run the tests (Node's own test runner)
+npm run lint    # Biome, lint rules only
 npm run schema  # write schema/rules.schema.json again after changing a rule kind
 ```
 
