@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 – 2026-12-21
+
+- `validateRules(input)` checks a rule list that came from JSON and returns every problem with
+  its path (`rules[1].tiers[0].minQuantity`): wrong types, missing fields, numbers out of range,
+  dates, ids used twice, and fields the rule kind does not have. It never throws.
+- `parseRules(input)` returns the rules or throws a `RuleFormatError` (a `PricingError`) that
+  lists all problems and carries them as `issues`.
+
 ## 0.3.0 – 2026-12-21
 
 - `cheapestFree`: a mix-and-match rule. The units of the targeted lines are counted together and
