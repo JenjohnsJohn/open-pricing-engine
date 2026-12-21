@@ -58,6 +58,17 @@ const target: Check = (value, path, issues) => {
   checkKeys(value, path, { skus: texts, tags: texts }, [], issues);
 };
 
+/** A target that names something: without a sku or a tag every line would be a gift. */
+const gift: Check = (value, path, issues) => {
+  const before = issues.length;
+  target(value, path, issues);
+  if (issues.length > before || !isRecord(value)) return;
+  const names = (list: unknown): number => (Array.isArray(list) ? list.length : 0);
+  if (names(value['skus']) + names(value['tags']) === 0) {
+    issues.push({ path, message: 'must name at least one sku or tag' });
+  }
+};
+
 const tiers: Check = (value, path, issues) => {
   if (!Array.isArray(value) || value.length === 0) {
     issues.push({ path, message: 'must be a list with at least one tier' });
@@ -96,6 +107,10 @@ const kinds: Record<Rule['kind'], { fields: Record<string, Check>; required: str
     required: ['groupSize', 'free'],
   },
   bundlePrice: { fields: { size: whole(2), price: whole(0) }, required: ['size', 'price'] },
+  giftWith: {
+    fields: { buy: whole(1), gift, free: whole(1) },
+    required: ['buy', 'gift', 'free'],
+  },
   cartPercentOff: {
     fields: { rate: whole(0, 10_000), minAmount: whole(0) },
     required: ['rate'],
