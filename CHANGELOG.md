@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 – 2026-12-21
+
+- `bundlePrice`: a fixed price for a group. The units of the targeted lines are counted together
+  and every `size` of them cost `price` together ("any 3 for 10.00"). The dearest units fill the
+  groups; units left over keep their price, and a group never costs more than its units did.
+
 ## 0.4.0 – 2026-12-21
 
 - `validateRules(input)` checks a rule list that came from JSON and returns every problem with
