@@ -8,6 +8,7 @@ import {
   type Minor,
 } from './money.js';
 import type {
+  BundlePriceRule,
   CartLine,
   CartRule,
   CheapestFreeRule,
@@ -90,7 +91,9 @@ export function price(
     const discounts =
       rule.kind === 'cheapestFree'
         ? cheapestFree(rule, open)
-        : open.map((w) => lineDiscount(rule, w));
+        : rule.kind === 'bundlePrice'
+          ? bundlePrice(rule, open)
+          : open.map((w) => lineDiscount(rule, w));
     open.forEach((w, i) => {
       const off = Math.min(discounts[i] ?? 0, w.amount);
       if (off <= 0) return;
@@ -251,7 +254,49 @@ function cheapestFree(rule: CheapestFreeRule, lines: readonly WorkingLine[]): Mi
   });
 }
 
-function lineDiscount(rule: Exclude<LineRule, CheapestFreeRule>, w: WorkingLine): Minor {
+/**
+ * What a fixed-price bundle takes off each of the given lines.
+ *
+ * The lines' units are counted together and the dearest ones fill the
+ * groups, by what a unit costs after the earlier rules; lines with the same
+ * unit amount give theirs in cart order. The difference between what the
+ * grouped units cost and the bundle price is spread over their lines by
+ * amount. Groups that would cost more than their units do now change nothing.
+ */
+function bundlePrice(rule: BundlePriceRule, lines: readonly WorkingLine[]): Minor[] {
+  const units = lines.reduce((sum, w) => sum + w.line.quantity, 0);
+  const groups = Math.floor(units / rule.size);
+  const target = groups * rule.price;
+  if (!Number.isSafeInteger(target)) {
+    throw new PricingError(`rule ${rule.id}: amount is too large to calculate exactly`);
+  }
+  let left = groups * rule.size;
+  const grouped = lines.map(() => 0);
+  const dearestFirst = lines
+    .map((w, index) => ({ w, index }))
+    // a.amount / a.quantity > b.amount / b.quantity, without dividing.
+    .sort(
+      (a, b) =>
+        b.w.amount * a.w.line.quantity - a.w.amount * b.w.line.quantity || a.index - b.index,
+    );
+  for (const { w, index } of dearestFirst) {
+    if (left === 0) break;
+    const take = Math.min(left, w.line.quantity);
+    grouped[index] = take;
+    left -= take;
+  }
+  const amounts = lines.map((w, i) => {
+    const count = grouped[i] ?? 0;
+    return count === 0 ? 0 : divideRounded(w.amount * count, w.line.quantity);
+  });
+  const off = amounts.reduce((sum, amount) => sum + amount, 0) - target;
+  return off <= 0 ? lines.map(() => 0) : allocate(off, amounts);
+}
+
+function lineDiscount(
+  rule: Exclude<LineRule, CheapestFreeRule | BundlePriceRule>,
+  w: WorkingLine,
+): Minor {
   const quantity = w.line.quantity;
   switch (rule.kind) {
     case 'percentOff':
@@ -346,6 +391,10 @@ function checkRules(rules: readonly Rule[]): void {
         if (rule.free >= rule.groupSize) {
           throw new PricingError(`${name}: free must be less than groupSize`);
         }
+        break;
+      case 'bundlePrice':
+        assertWhole(rule.size, `${name}: size`, 2);
+        assertWhole(rule.price, `${name}: price`);
         break;
       default: {
         const unknown: never = rule;
