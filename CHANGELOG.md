@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 – 2026-12-21
+
+- `giftWith`: a gift with a purchase. For every `buy` units on the targeted lines, `free` units on
+  the `gift` lines cost nothing ("buy 2 bags of beans, get a mug free"). The gift has to be a line
+  of the cart; the cheapest gift units are the free ones, and a line that can be the gift never
+  counts as bought.
+- `validateRules` knows the new kind and reports a `gift` that names no sku and no tag.
+
 ## 0.5.0 – 2026-12-21
 
 - `bundlePrice`: a fixed price for a group. The units of the targeted lines are counted together

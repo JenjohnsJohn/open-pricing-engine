@@ -5,7 +5,7 @@
 Prices a cart from declarative rules – discounts, quantity tiers, "3 for 2", cart offers and tax –
 and says for every cent which rule it came from. TypeScript, no runtime dependencies, no state.
 
-> Status: 0.4.0. The rule format may still change. Not published to npm.
+> Status: not published to npm. The rule format may still change.
 
 ## Why
 
@@ -62,6 +62,7 @@ npm run example
 | `buyXGetY` | For every `buy` paid units, `free` more cost nothing | `buy`, `free` |
 | `cheapestFree` | Mix and match: for every `groupSize` units on the targeted lines together, the `free` cheapest units cost nothing | `groupSize`, `free` |
 | `bundlePrice` | A fixed price for a group: every `size` units on the targeted lines together cost `price` | `size`, `price` |
+| `giftWith` | A gift with a purchase: for every `buy` units on the targeted lines, `free` units on the `gift` lines cost nothing | `buy`, `gift: { skus?, tags? }`, `free` |
 | `cartPercentOff` | A share off the targeted lines together | `rate`, `minAmount?` |
 | `cartAmountOff` | A fixed amount off the targeted lines together | `amount`, `minAmount?` |
 
@@ -127,9 +128,31 @@ keep their price. What the grouped units cost before, minus the bundle price, is
 is spread over their lines by amount. A group that would cost more than its units do now changes
 nothing: a rule never raises a price.
 
+`giftWith` is the one line rule with two sets of lines ("buy 2 bags of beans, get a mug free"):
+
+```ts
+{
+  id: 'mug',
+  kind: 'giftWith',
+  buy: 2,
+  free: 1,
+  target: { skus: ['beans'] },
+  gift: { skus: ['mug'] },
+}
+```
+
+`target` says which units are bought and `gift` which lines can be free. The bought units are
+counted together; every full `buy` earns `free` gift units, the cheapest gift units first, and
+never more than the cart holds. The rule changes the gift lines only, so the adjustment is on the
+mug and the beans keep their price. The gift has to be a line of the cart – the engine prices
+carts, it does not fill them (see [Decisions](#decisions)). A line that `gift` matches never
+counts as bought, so "buy any 2, get a mug free" is not earned by the mugs themselves.
+
 Exclusive rules: an exclusive line rule is left out on a line that an earlier rule already
 reduced, and once it has applied to a line, later line rules skip that line. Cart rules have the
-same relation to each other. Line rules and cart rules do not block one another.
+same relation to each other. Line rules and cart rules do not block one another. For `giftWith`
+this is about the gift lines: an exclusive rule on the bought lines does not stop the gift, since
+the gift rule takes nothing off them.
 
 ## Options
 
@@ -197,6 +220,10 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
   below the tier price.
 - **Cart discounts are written back to the lines.** There is no separate "order discount" row:
   tax per rate and partial refunds both need to know which line a discount belongs to.
+- **A gift is a line of the cart.** `giftWith` makes a gift line free; it never adds one. A quote
+  with a line the customer did not put there would have to invent a quantity, a tax rate and
+  stock. When the gift is missing the rule reports `noEffect`, which is what an app needs to
+  offer it ("add a mug, it is free with your beans").
 - **No currency field.** The engine never converts or formats; it works in the minor units of
   whatever one currency the cart is in.
 - **An unknown field is an error.** A mistyped `minAmount` would otherwise be dropped silently
@@ -209,15 +236,15 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
   their smallest unit.
 - No customer-specific rules, usage limits per customer or coupon codes: decide which rules are
   on offer before calling `price`, and pass only those.
-- `buyXGetY` gives the free units from the same line and `cheapestFree` from the cheapest
-  targeted units; "buy A, get B free" with a named gift is not covered yet.
+- `giftWith` counts units. "Spend 30.00 on beans, get a mug free" (a gift from an amount on) is
+  not covered yet.
 - `bundlePrice` takes any units of the targeted lines. A menu deal with slots ("one main, one
   side, one drink") is not covered yet.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
 
-- Bundles across lines ("buy A, get B free")
+- A gift from a minimum amount on ("spend 30.00, get a mug free")
 - A JSON Schema for rules, generated from the same table `validateRules` uses, for editors
 - Bundles with slots ("one main, one side, one drink" for a fixed price)
 

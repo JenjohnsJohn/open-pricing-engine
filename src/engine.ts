@@ -12,6 +12,7 @@ import type {
   CartLine,
   CartRule,
   CheapestFreeRule,
+  GiftWithRule,
   LineRule,
   PriceOptions,
   Quote,
@@ -80,8 +81,10 @@ export function price(
     let taken = 0;
     let blocked = false;
     const open: WorkingLine[] = [];
+    // A gift rule changes its gift lines; the lines it counts stay as they are.
+    const changes = rule.kind === 'giftWith' ? rule.gift : rule.target;
     for (const w of working) {
-      if (!matches(rule.target, w.line)) continue;
+      if (!matches(changes, w.line)) continue;
       if (w.closed || (rule.exclusive === true && w.adjustments.length > 0)) {
         blocked = true;
         continue;
@@ -93,7 +96,9 @@ export function price(
         ? cheapestFree(rule, open)
         : rule.kind === 'bundlePrice'
           ? bundlePrice(rule, open)
-          : open.map((w) => lineDiscount(rule, w));
+          : rule.kind === 'giftWith'
+            ? giftWith(rule, working, open)
+            : open.map((w) => lineDiscount(rule, w));
     open.forEach((w, i) => {
       const off = Math.min(discounts[i] ?? 0, w.amount);
       if (off <= 0) return;
@@ -233,7 +238,37 @@ function taxPerRate(
  */
 function cheapestFree(rule: CheapestFreeRule, lines: readonly WorkingLine[]): Minor[] {
   const units = lines.reduce((sum, w) => sum + w.line.quantity, 0);
-  let left = Math.floor(units / rule.groupSize) * rule.free;
+  return freeUnits(lines, Math.floor(units / rule.groupSize) * rule.free);
+}
+
+/**
+ * What a gift rule takes off each of the gift lines.
+ *
+ * The units that earn the gift are counted over all lines the target matches
+ * and the gift does not, whatever other rules did to them: the rule does not
+ * change those lines, so an exclusive rule on them is no reason to leave them
+ * out. The free units are the cheapest of the gift lines.
+ */
+function giftWith(
+  rule: GiftWithRule,
+  all: readonly WorkingLine[],
+  gifts: readonly WorkingLine[],
+): Minor[] {
+  const bought = all
+    .filter((w) => matches(rule.target, w.line) && !matches(rule.gift, w.line))
+    .reduce((sum, w) => sum + w.line.quantity, 0);
+  return freeUnits(gifts, Math.floor(bought / rule.buy) * rule.free);
+}
+
+/**
+ * What it takes off each line when `count` units of the lines cost nothing.
+ *
+ * The cheapest units go first, by what a unit costs after the earlier rules;
+ * lines with the same unit amount give theirs in cart order. With more free
+ * units than there are units, every line is free.
+ */
+function freeUnits(lines: readonly WorkingLine[], count: number): Minor[] {
+  let left = count;
   const free = lines.map(() => 0);
   const cheapestFirst = lines
     .map((w, index) => ({ w, index }))
@@ -249,8 +284,8 @@ function cheapestFree(rule: CheapestFreeRule, lines: readonly WorkingLine[]): Mi
     left -= take;
   }
   return lines.map((w, i) => {
-    const freeUnits = free[i] ?? 0;
-    return freeUnits === 0 ? 0 : divideRounded(w.amount * freeUnits, w.line.quantity);
+    const freeCount = free[i] ?? 0;
+    return freeCount === 0 ? 0 : divideRounded(w.amount * freeCount, w.line.quantity);
   });
 }
 
@@ -294,7 +329,7 @@ function bundlePrice(rule: BundlePriceRule, lines: readonly WorkingLine[]): Mino
 }
 
 function lineDiscount(
-  rule: Exclude<LineRule, CheapestFreeRule | BundlePriceRule>,
+  rule: Exclude<LineRule, CheapestFreeRule | BundlePriceRule | GiftWithRule>,
   w: WorkingLine,
 ): Minor {
   const quantity = w.line.quantity;
@@ -396,6 +431,16 @@ function checkRules(rules: readonly Rule[]): void {
         assertWhole(rule.size, `${name}: size`, 2);
         assertWhole(rule.price, `${name}: price`);
         break;
+      case 'giftWith': {
+        assertWhole(rule.buy, `${name}: buy`, 1);
+        assertWhole(rule.free, `${name}: free`, 1);
+        // Rules can come from JSON, where the type does not make `gift` required.
+        const gift = rule.gift as Target | undefined;
+        if ((gift?.skus?.length ?? 0) === 0 && (gift?.tags?.length ?? 0) === 0) {
+          throw new PricingError(`${name}: gift needs at least one sku or tag`);
+        }
+        break;
+      }
       default: {
         const unknown: never = rule;
         throw new PricingError(`unknown rule kind: ${JSON.stringify(unknown)}`);

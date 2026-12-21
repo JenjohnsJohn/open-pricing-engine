@@ -32,6 +32,7 @@ describe('validateRules', () => {
       { id: 'f', kind: 'cartPercentOff', rate: 500, minAmount: 2000 },
       { id: 'g', kind: 'cartAmountOff', amount: 300, minAmount: 0 },
       { id: 'h', kind: 'bundlePrice', size: 3, price: 1000 },
+      { id: 'i', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'], tags: ['gifts'] } },
     ];
     assert.deepEqual(validateRules(rules), []);
     assert.deepEqual(validateRules([]), []);
@@ -173,6 +174,29 @@ describe('validateRules', () => {
     assert.deepEqual(paths([{ id: 'a', kind: 'bundlePrice', size: 3, price: 1000, free: 1 }]), [
       'rules[0].free',
     ]);
+  });
+
+  test('giftWith: buy, free and the gift are checked', () => {
+    const mug = { skus: ['mug'] };
+    assert.deepEqual(paths([{ id: 'a', kind: 'giftWith', buy: 0, free: 0, gift: mug }]), [
+      'rules[0].buy',
+      'rules[0].free',
+    ]);
+    assert.deepEqual(paths([{ id: 'a', kind: 'giftWith', buy: 2, free: 1 }]), ['rules[0].gift']);
+    // A gift that names nothing would make every line a gift.
+    for (const gift of [{}, { skus: [] }, { skus: [], tags: [] }]) {
+      assert.deepEqual(validateRules([{ id: 'a', kind: 'giftWith', buy: 2, free: 1, gift }]), [
+        { path: 'rules[0].gift', message: 'must name at least one sku or tag' },
+      ]);
+    }
+    // A gift that is wrong in itself is reported once, where it is wrong.
+    assert.deepEqual(paths([{ id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: 'mug' }]), [
+      'rules[0].gift',
+    ]);
+    assert.deepEqual(
+      paths([{ id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: { skus: [''], sku: 'mug' } }]),
+      ['rules[0].gift.skus[0]', 'rules[0].gift.sku'],
+    );
   });
 
   test('all problems of a list come back together, in order', () => {
