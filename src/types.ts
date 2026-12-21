@@ -86,6 +86,13 @@ export interface PriceOptions {
    * contain tax and the tax part is worked out of them. Default `exclusive`.
    */
   taxMode?: 'exclusive' | 'inclusive';
+  /**
+   * Where tax is rounded. `line`: each line's tax is rounded on its own.
+   * `rate`: the lines of a rate are added up, their tax is rounded once and
+   * then split over the lines, so the tax of a rate is exactly the rate
+   * applied to its total. The two can differ by a few cents. Default `line`.
+   */
+  taxRounding?: 'line' | 'rate';
   /** Tax rate for lines that carry none. Default 0. */
   defaultTaxRate?: BasisPoints;
 }
