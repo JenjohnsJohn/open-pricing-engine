@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import {
+  parseRules,
+  price,
+  PricingError,
+  RuleFormatError,
+  validateRules,
+  type Rule,
+} from '../src/index.js';
+
+const paths = (input: unknown): string[] => validateRules(input).map((issue) => issue.path);
+
+describe('validateRules', () => {
+  test('accepts one rule of every kind with every optional field', () => {
+    const rules: Rule[] = [
+      {
+        id: 'a',
+        kind: 'percentOff',
+        rate: 1000,
+        priority: -1,
+        exclusive: true,
+        validFrom: '2026-01-01T00:00:00Z',
+        validUntil: '2027-01-01T00:00:00Z',
+        target: { skus: ['coffee'], tags: ['drinks'] },
+      },
+      { id: 'b', kind: 'amountOffUnit', amount: 50 },
+      { id: 'c', kind: 'tieredPrice', tiers: [{ minQuantity: 10, unitPrice: 300 }] },
+      { id: 'd', kind: 'buyXGetY', buy: 2, free: 1 },
+      { id: 'e', kind: 'cheapestFree', groupSize: 3, free: 1 },
+      { id: 'f', kind: 'cartPercentOff', rate: 500, minAmount: 2000 },
+      { id: 'g', kind: 'cartAmountOff', amount: 300, minAmount: 0 },
+    ];
+    assert.deepEqual(validateRules(rules), []);
+    assert.deepEqual(validateRules([]), []);
+  });
+
+  test('accepts what JSON.parse gives for a rule file', () => {
+    const json = '[{"id":"spring","kind":"percentOff","rate":1500,"target":{"tags":["drinks"]}}]';
+    const rules = parseRules(JSON.parse(json));
+    const quote = price([{ sku: 'tea', unitPrice: 200, quantity: 1, tags: ['drinks'] }], rules);
+    assert.equal(quote.total, 170);
+  });
+
+  test('something that is not a list', () => {
+    for (const input of [undefined, null, 'rules', 3, { id: 'a' }]) {
+      assert.deepEqual(validateRules(input), [
+        { path: 'rules', message: 'must be a list of rules' },
+      ]);
+    }
+  });
+
+  test('an entry that is not an object', () => {
+    assert.deepEqual(paths([null, 'x', [], 4]), ['rules[0]', 'rules[1]', 'rules[2]', 'rules[3]']);
+  });
+
+  test('missing id, kind and fields of the kind', () => {
+    assert.deepEqual(paths([{}]), ['rules[0].id', 'rules[0].kind']);
+    assert.deepEqual(validateRules([{ id: 'a', kind: 'buyXGetY', buy: 2 }]), [
+      { path: 'rules[0].free', message: 'is missing' },
+    ]);
+    assert.deepEqual(paths([{ id: 'a', kind: 'tieredPrice' }]), ['rules[0].tiers']);
+  });
+
+  test('an unknown kind is named once, its other fields are left alone', () => {
+    const issues = validateRules([{ id: 'a', kind: 'halfPrice', rate: 5000 }]);
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0]?.path, 'rules[0].kind');
+    assert.match(issues[0]?.message ?? '', /percentOff, amountOffUnit/);
+    assert.deepEqual(paths([{ id: 'a', kind: 7 }]), ['rules[0].kind', 'rules[0].kind']);
+  });
+
+  test('a kind that is a property of every object is not a kind', () => {
+    assert.deepEqual(paths([{ id: 'a', kind: 'toString' }]), ['rules[0].kind']);
+  });
+
+  test('a mistyped optional field is reported instead of dropped', () => {
+    const rule = { id: 'a', kind: 'cartAmountOff', amount: 500, minAmout: 5000 };
+    assert.deepEqual(validateRules([rule]), [
+      { path: 'rules[0].minAmout', message: 'is not a known field' },
+    ]);
+    // A field of another kind is not known either.
+    assert.deepEqual(paths([{ id: 'a', kind: 'percentOff', rate: 100, minAmount: 1 }]), [
+      'rules[0].minAmount',
+    ]);
+  });
+
+  test('numbers: text, fractions, negatives and rates above 100 %', () => {
+    assert.deepEqual(paths([{ id: 'a', kind: 'percentOff', rate: '10' }]), ['rules[0].rate']);
+    assert.deepEqual(paths([{ id: 'a', kind: 'amountOffUnit', amount: 0.5 }]), ['rules[0].amount']);
+    assert.deepEqual(paths([{ id: 'a', kind: 'cartAmountOff', amount: -1 }]), ['rules[0].amount']);
+    assert.deepEqual(validateRules([{ id: 'a', kind: 'cartPercentOff', rate: 10_001 }]), [
+      { path: 'rules[0].rate', message: 'must be at most 10000' },
+    ]);
+    assert.deepEqual(paths([{ id: 'a', kind: 'buyXGetY', buy: 0, free: 0 }]), [
+      'rules[0].buy',
+      'rules[0].free',
+    ]);
+    assert.deepEqual(paths([{ id: 'a', kind: 'percentOff', rate: 1, priority: 1.5 }]), [
+      'rules[0].priority',
+    ]);
+  });
+
+  test('tiers', () => {
+    assert.deepEqual(paths([{ id: 'a', kind: 'tieredPrice', tiers: [] }]), ['rules[0].tiers']);
+    const tiers = [{ minQuantity: 0, unitPrice: 300 }, { minQuantity: 5 }, 3, { minQuantity: 9, unitPrice: 1, x: 1 }];
+    assert.deepEqual(paths([{ id: 'a', kind: 'tieredPrice', tiers }]), [
+      'rules[0].tiers[0].minQuantity',
+      'rules[0].tiers[1].unitPrice',
+      'rules[0].tiers[2]',
+      'rules[0].tiers[3].x',
+    ]);
+  });
+
+  test('target', () => {
+    const rule = (target: unknown): unknown => ({ id: 'a', kind: 'percentOff', rate: 1, target });
+    assert.deepEqual(paths([rule('coffee')]), ['rules[0].target']);
+    assert.deepEqual(paths([rule({ skus: 'coffee' })]), ['rules[0].target.skus']);
+    assert.deepEqual(paths([rule({ tags: ['drinks', 3, ''] })]), [
+      'rules[0].target.tags[1]',
+      'rules[0].target.tags[2]',
+    ]);
+    assert.deepEqual(paths([rule({ sku: ['coffee'] })]), ['rules[0].target.sku']);
+    assert.deepEqual(paths([rule({})]), []);
+  });
+
+  test('dates', () => {
+    const rule = (extra: object): unknown => ({ id: 'a', kind: 'percentOff', rate: 1, ...extra });
+    assert.deepEqual(paths([rule({ validFrom: 'next week' })]), ['rules[0].validFrom']);
+    assert.deepEqual(paths([rule({ validUntil: 20270101 })]), ['rules[0].validUntil']);
+    const turned = { validFrom: '2027-01-01T00:00:00Z', validUntil: '2026-01-01T00:00:00Z' };
+    assert.deepEqual(validateRules([rule(turned)]), [
+      { path: 'rules[0].validUntil', message: 'must be later than validFrom' },
+    ]);
+    const same = { validFrom: '2026-01-01T00:00:00Z', validUntil: '2026-01-01T00:00:00Z' };
+    assert.deepEqual(paths([rule(same)]), ['rules[0].validUntil']);
+    // A date that is not one is reported once, not again as "not later".
+    assert.deepEqual(paths([rule({ validFrom: 'x', validUntil: '2026-01-01T00:00:00Z' })]), [
+      'rules[0].validFrom',
+    ]);
+  });
+
+  test('an id used twice points at the first use', () => {
+    const rules = [
+      { id: 'a', kind: 'percentOff', rate: 1 },
+      { id: 'b', kind: 'percentOff', rate: 1 },
+      { id: 'a', kind: 'amountOffUnit', amount: 1 },
+    ];
+    assert.deepEqual(validateRules(rules), [
+      { path: 'rules[2].id', message: '"a" is already used by rules[0]' },
+    ]);
+    assert.deepEqual(paths([{ id: '', kind: 'percentOff', rate: 1 }]), ['rules[0].id']);
+  });
+
+  test('cheapestFree: free must be less than groupSize', () => {
+    assert.deepEqual(validateRules([{ id: 'a', kind: 'cheapestFree', groupSize: 3, free: 3 }]), [
+      { path: 'rules[0].free', message: 'must be less than groupSize' },
+    ]);
+    // A groupSize that is already wrong is reported alone.
+    assert.deepEqual(paths([{ id: 'a', kind: 'cheapestFree', groupSize: 1, free: 1 }]), [
+      'rules[0].groupSize',
+    ]);
+  });
+
+  test('all problems of a list come back together, in order', () => {
+    const rules = [
+      { id: 'a', kind: 'percentOff', rate: 20_000 },
+      { kind: 'buyXGetY', buy: 2, free: 1 },
+      { id: 'c', kind: 'cartAmountOff', amount: 100, exclusive: 'yes' },
+    ];
+    assert.deepEqual(paths(rules), ['rules[0].rate', 'rules[1].id', 'rules[2].exclusive']);
+  });
+
+  test('a field set to undefined counts as left out', () => {
+    assert.deepEqual(paths([{ id: 'a', kind: 'percentOff', rate: 1, target: undefined }]), []);
+    assert.deepEqual(paths([{ id: 'a', kind: 'percentOff', rate: undefined }]), ['rules[0].rate']);
+  });
+
+  test('what it accepts, price accepts', () => {
+    const rules: unknown = [
+      { id: 'a', kind: 'tieredPrice', tiers: [{ minQuantity: 2, unitPrice: 300 }] },
+      { id: 'b', kind: 'cheapestFree', groupSize: 2, free: 1, target: { tags: ['drinks'] } },
+      { id: 'c', kind: 'cartAmountOff', amount: 100, minAmount: 100 },
+    ];
+    assert.deepEqual(validateRules(rules), []);
+    const lines = [{ sku: 'coffee', unitPrice: 350, quantity: 2, tags: ['drinks'] }];
+    assert.doesNotThrow(() => price(lines, rules as Rule[]));
+  });
+});
+
+describe('parseRules', () => {
+  test('returns the same list when nothing is wrong', () => {
+    const input: unknown = [{ id: 'a', kind: 'percentOff', rate: 1000 }];
+    assert.equal(parseRules(input), input);
+  });
+
+  test('throws one error that lists every problem', () => {
+    const input = [{ id: 'a', kind: 'percentOff' }, { id: 'a', kind: 'buyXGetY', buy: 1, free: 0 }];
+    assert.throws(
+      () => parseRules(input),
+      (error: unknown) => {
+        assert.ok(error instanceof RuleFormatError);
+        assert.ok(error instanceof PricingError);
+        assert.equal(error.name, 'RuleFormatError');
+        assert.deepEqual(
+          error.issues.map((issue) => issue.path),
+          ['rules[0].rate', 'rules[1].free', 'rules[1].id'],
+        );
+        assert.equal(
+          error.message,
+          'the rules are not usable:\n' +
+            '- rules[0].rate: is missing\n' +
+            '- rules[1].free: must be a whole number of at least 1\n' +
+            '- rules[1].id: "a" is already used by rules[0]',
+        );
+        return true;
+      },
+    );
+  });
+});
