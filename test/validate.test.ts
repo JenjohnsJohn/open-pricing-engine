@@ -31,6 +31,7 @@ describe('validateRules', () => {
       { id: 'e', kind: 'cheapestFree', groupSize: 3, free: 1 },
       { id: 'f', kind: 'cartPercentOff', rate: 500, minAmount: 2000 },
       { id: 'g', kind: 'cartAmountOff', amount: 300, minAmount: 0 },
+      { id: 'h', kind: 'bundlePrice', size: 3, price: 1000 },
     ];
     assert.deepEqual(validateRules(rules), []);
     assert.deepEqual(validateRules([]), []);
@@ -160,6 +161,17 @@ describe('validateRules', () => {
     // A groupSize that is already wrong is reported alone.
     assert.deepEqual(paths([{ id: 'a', kind: 'cheapestFree', groupSize: 1, free: 1 }]), [
       'rules[0].groupSize',
+    ]);
+  });
+
+  test('bundlePrice: size and price are checked', () => {
+    assert.deepEqual(paths([{ id: 'a', kind: 'bundlePrice', size: 1, price: -5 }]), [
+      'rules[0].size',
+      'rules[0].price',
+    ]);
+    assert.deepEqual(paths([{ id: 'a', kind: 'bundlePrice', size: 3 }]), ['rules[0].price']);
+    assert.deepEqual(paths([{ id: 'a', kind: 'bundlePrice', size: 3, price: 1000, free: 1 }]), [
+      'rules[0].free',
     ]);
   });
 

@@ -61,6 +61,7 @@ npm run example
 | `tieredPrice` | A unit price by quantity; the highest tier reached counts | `tiers: [{ minQuantity, unitPrice }]` |
 | `buyXGetY` | For every `buy` paid units, `free` more cost nothing | `buy`, `free` |
 | `cheapestFree` | Mix and match: for every `groupSize` units on the targeted lines together, the `free` cheapest units cost nothing | `groupSize`, `free` |
+| `bundlePrice` | A fixed price for a group: every `size` units on the targeted lines together cost `price` | `size`, `price` |
 | `cartPercentOff` | A share off the targeted lines together | `rate`, `minAmount?` |
 | `cartAmountOff` | A fixed amount off the targeted lines together | `amount`, `minAmount?` |
 
@@ -119,6 +120,12 @@ targeted lines, and the free units are the cheapest of the whole count, by what 
 after the earlier rules. With six units and "3 for 2" the two cheapest of the six are free, not
 the cheapest of each three; that is the reading that gives away least. Units that cost the same
 are taken in cart order.
+
+`bundlePrice` counts the same way and gives every full group of `size` units one price ("any 3
+for 10.00"). The dearest units fill the groups, so the units left over are the cheapest ones and
+keep their price. What the grouped units cost before, minus the bundle price, is the discount; it
+is spread over their lines by amount. A group that would cost more than its units do now changes
+nothing: a rule never raises a price.
 
 Exclusive rules: an exclusive line rule is left out on a line that an earlier rule already
 reduced, and once it has applied to a line, later line rules skip that line. Cart rules have the
@@ -204,13 +211,15 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
   on offer before calling `price`, and pass only those.
 - `buyXGetY` gives the free units from the same line and `cheapestFree` from the cheapest
   targeted units; "buy A, get B free" with a named gift is not covered yet.
+- `bundlePrice` takes any units of the targeted lines. A menu deal with slots ("one main, one
+  side, one drink") is not covered yet.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
 
 - Bundles across lines ("buy A, get B free")
 - A JSON Schema for rules, generated from the same table `validateRules` uses, for editors
-- Fixed-price bundles ("menu deals")
+- Bundles with slots ("one main, one side, one drink" for a fixed price)
 
 ## Development
 

@@ -71,6 +71,18 @@ export interface CheapestFreeRule extends RuleBase {
   free: number;
 }
 
+/**
+ * A fixed price for a group: the units of the targeted lines are counted
+ * together, and every `size` of them cost `price` together ("any 3 for
+ * 10.00" is size 3, price 1000). The dearest units go into the groups; units
+ * that do not fill a group keep their price.
+ */
+export interface BundlePriceRule extends RuleBase {
+  kind: 'bundlePrice';
+  size: number;
+  price: Minor;
+}
+
 /** A share off the targeted lines together, from a minimum amount on. */
 export interface CartPercentOffRule extends RuleBase {
   kind: 'cartPercentOff';
@@ -90,7 +102,8 @@ export type LineRule =
   | AmountOffUnitRule
   | TieredPriceRule
   | BuyXGetYRule
-  | CheapestFreeRule;
+  | CheapestFreeRule
+  | BundlePriceRule;
 export type CartRule = CartPercentOffRule | CartAmountOffRule;
 export type Rule = LineRule | CartRule;
 

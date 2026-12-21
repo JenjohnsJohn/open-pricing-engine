@@ -253,6 +253,83 @@ describe('cheapest free', () => {
   });
 });
 
+describe('bundle price', () => {
+  const tea: CartLine = { sku: 'tea', unitPrice: 300, quantity: 1, tags: ['drinks'] };
+  const anyThree: Rule = { id: 'deal', kind: 'bundlePrice', size: 3, price: 1000 };
+
+  test('a full group costs the bundle price', () => {
+    // 2 coffee at 3.50 and 1 cake at 4.20 are 11.20; as a group they cost 10.00.
+    const quote = price([coffee, cake], [anyThree], { at });
+    assert.deepEqual(quote.lines.map((l) => l.discount), [75, 45]);
+    assert.deepEqual(quote.rules, [{ ruleId: 'deal', status: 'applied', amount: 120 }]);
+    assert.equal(quote.total, 1000);
+    assertAddsUp(quote);
+  });
+
+  test('the dearest units fill the groups, the rest keep their price', () => {
+    // Four units: 4.20, 3.50, 3.50, 3.00. The tea stays out and costs 3.00.
+    const quote = price([tea, coffee, cake], [anyThree], { at });
+    assert.deepEqual(quote.lines.map((l) => l.discount), [0, 75, 45]);
+    assert.equal(quote.total, 1300);
+    assertAddsUp(quote);
+  });
+
+  test('a line can be partly in a group', () => {
+    // Four coffees: three are a group (10.50 -> 9.00), the fourth costs 3.50.
+    const quote = price([{ ...coffee, quantity: 4 }], [{ ...anyThree, price: 900 }], { at });
+    assert.equal(quote.lines[0]?.discount, 150);
+    assert.equal(quote.total, 1250);
+    assertAddsUp(quote);
+  });
+
+  test('every full group gets the price', () => {
+    const quote = price([{ ...coffee, quantity: 6 }, tea], [{ ...anyThree, price: 900 }], { at });
+    // Two groups of coffee: 21.00 -> 18.00. The tea is the seventh unit.
+    assert.deepEqual(quote.lines.map((l) => l.discount), [300, 0]);
+    assertAddsUp(quote);
+  });
+
+  test('does nothing below a full group or when the units already cost less', () => {
+    const tooFew = price([coffee], [anyThree], { at });
+    assert.deepEqual(tooFew.rules, [{ ruleId: 'deal', status: 'noEffect', amount: 0 }]);
+    const cheaper = price([{ ...tea, quantity: 3 }], [anyThree], { at });
+    assert.deepEqual(cheaper.rules, [{ ruleId: 'deal', status: 'noEffect', amount: 0 }]);
+    assert.equal(cheaper.total, 900);
+  });
+
+  test('counts only the targeted lines', () => {
+    const rule: Rule = { ...anyThree, price: 900, target: { tags: ['drinks'] } };
+    const quote = price([coffee, cake, tea], [rule], { at });
+    // Coffee, coffee, tea: 10.00 -> 9.00, spread 70 : 30.
+    assert.deepEqual(quote.lines.map((l) => l.discount), [70, 0, 30]);
+    assertAddsUp(quote);
+  });
+
+  test('works on what earlier rules left', () => {
+    const rules: Rule[] = [
+      anyThree,
+      { id: 'coffee-10', kind: 'percentOff', rate: 1000, priority: 1, target: { skus: ['coffee'] } },
+    ];
+    // Coffee is 6.30 after the 10 %, with the cake 10.50: the group takes 50 more off.
+    const quote = price([coffee, cake], rules, { at });
+    assert.deepEqual(quote.lines.map((l) => l.discount), [100, 20]);
+    assert.equal(quote.total, 1000);
+    assertAddsUp(quote);
+  });
+
+  test('needs a group of at least two and a price that is a whole number', () => {
+    const bad: Rule[] = [
+      { id: 'r', kind: 'bundlePrice', size: 1, price: 100 },
+      { id: 'r', kind: 'bundlePrice', size: 2.5, price: 100 },
+      { id: 'r', kind: 'bundlePrice', size: 3, price: -1 },
+      { id: 'r', kind: 'bundlePrice', size: 3, price: 9.99 },
+    ];
+    for (const rule of bad) {
+      assert.throws(() => price([coffee], [rule], { at }), PricingError);
+    }
+  });
+});
+
 describe('validity', () => {
   const rule: Rule = {
     id: 'june',
