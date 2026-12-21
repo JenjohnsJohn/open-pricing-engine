@@ -83,6 +83,21 @@ export interface BundlePriceRule extends RuleBase {
   price: Minor;
 }
 
+/**
+ * A gift with a purchase: for every `buy` units on the targeted lines, `free`
+ * units on the `gift` lines cost nothing ("buy 2 bags of beans, get a mug
+ * free" is buy 2, free 1, with the beans as `target` and the mug as `gift`).
+ * The gift has to be a line of the cart; the rule does not add one. A line
+ * that `gift` matches never counts towards `buy`.
+ */
+export interface GiftWithRule extends RuleBase {
+  kind: 'giftWith';
+  buy: number;
+  /** The lines that can be the gift. Needs at least one sku or tag. */
+  gift: Target;
+  free: number;
+}
+
 /** A share off the targeted lines together, from a minimum amount on. */
 export interface CartPercentOffRule extends RuleBase {
   kind: 'cartPercentOff';
@@ -103,7 +118,8 @@ export type LineRule =
   | TieredPriceRule
   | BuyXGetYRule
   | CheapestFreeRule
-  | BundlePriceRule;
+  | BundlePriceRule
+  | GiftWithRule;
 export type CartRule = CartPercentOffRule | CartAmountOffRule;
 export type Rule = LineRule | CartRule;
 
