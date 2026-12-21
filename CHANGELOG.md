@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 – 2026-12-21
+
+- `cheapestFree`: a mix-and-match rule. The units of the targeted lines are counted together and
+  for every `groupSize` units the `free` cheapest units of all cost nothing ("3 for 2, cheapest
+  free"). It runs with the line rules, so priority and `exclusive` work as for any of them.
+
 ## 0.2.0 – 2026-12-21
 
 - `taxRounding: 'rate'` rounds tax once per rate instead of once per line. The tax of a rate is
