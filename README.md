@@ -5,7 +5,7 @@
 Prices a cart from declarative rules – discounts, quantity tiers, "3 for 2", cart offers and tax –
 and says for every cent which rule it came from. TypeScript, no runtime dependencies, no state.
 
-> Status: 0.1.0. The rule format may still change. Not published to npm.
+> Status: 0.2.0. The rule format may still change. Not published to npm.
 
 ## Why
 
@@ -83,11 +83,43 @@ Every rule also takes:
    the discount exactly.
 4. **Tax** is worked out per line from its discounted amount. With `taxMode: 'exclusive'` (default)
    prices are net and tax is added; with `'inclusive'` prices contain tax and the net part is taken
-   out. Rounding is half up, per line.
+   out. Rounding is half up, per line – or once per rate with `taxRounding: 'rate'` (see
+   [Tax rounding](#tax-rounding)).
 
 Exclusive rules: an exclusive line rule is left out on a line that an earlier rule already
 reduced, and once it has applied to a line, later line rules skip that line. Cart rules have the
 same relation to each other. Line rules and cart rules do not block one another.
+
+## Options
+
+```ts
+price(lines, rules, {
+  at: new Date('2026-12-21T09:00:00+01:00'), // the pricing moment; default: now
+  taxMode: 'inclusive',                      // 'exclusive' (default) | 'inclusive'
+  taxRounding: 'rate',                       // 'line' (default) | 'rate'
+  defaultTaxRate: 1900,                      // for lines without a taxRate; default 0
+});
+```
+
+### Tax rounding
+
+Three rolls at 0.99 net with 19 % tax:
+
+| `taxRounding` | How | Tax |
+| --- | --- | --- |
+| `'line'` | 0.99 × 19 % = 0.1881 → 0.19, three times | 0.57 |
+| `'rate'` | 2.97 × 19 % = 0.5643 → 0.56, once | 0.56 |
+
+With `'rate'` the lines of each tax rate are added up, the tax of that sum is rounded once, and
+the result is split over the lines in proportion to their amounts (the same largest-remainder
+split the cart discounts use). So `taxes` shows exactly the rate applied to its total, and every
+line still carries its own net, tax and gross. With `taxMode: 'inclusive'` the total does not
+change between the two; only the split into net and tax does.
+
+Which one fits depends on where the numbers go: a document that prints one tax amount per rate
+reads naturally with `'rate'`, while `'line'` keeps every line independent of the rest of the
+cart, which is simpler when single lines are refunded later. What a tax authority expects is
+outside this package.
 
 ## The quote
 
@@ -116,9 +148,10 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
 
 ## Decisions
 
-- **Tax is rounded per line, not per rate.** Some jurisdictions and receipt formats expect the
-  rounding on the total of each rate instead; the two can differ by a cent. Per line was chosen
-  because each line then adds up on its own, which is what a refund of a single line needs.
+- **Tax is rounded per line unless asked otherwise.** Per line is the default because a line's
+  tax then depends on nothing but that line, which is what a refund of a single line needs.
+  `taxRounding: 'rate'` rounds once per rate instead and still writes the result back to the
+  lines, so the invariants above hold in both modes.
 - **A tier is a ceiling.** `tieredPrice` never raises a line that another rule already brought
   below the tier price.
 - **Cart discounts are written back to the lines.** There is no separate "order discount" row:
@@ -138,7 +171,6 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
 
 ## Roadmap
 
-- Rounding tax per rate as an option
 - "Cheapest item free" and bundles across lines
 - A JSON Schema for rules, so they can be validated where they are edited
 - Fixed-price bundles ("menu deals")
