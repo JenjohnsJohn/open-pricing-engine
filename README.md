@@ -5,7 +5,7 @@
 Prices a cart from declarative rules – discounts, quantity tiers, "3 for 2", cart offers and tax –
 and says for every cent which rule it came from. TypeScript, no runtime dependencies, no state.
 
-> Status: 0.3.0. The rule format may still change. Not published to npm.
+> Status: 0.4.0. The rule format may still change. Not published to npm.
 
 ## Why
 
@@ -72,6 +72,33 @@ Every rule also takes:
 - `priority` – higher goes first; equal priorities keep the order of the array.
 - `exclusive` – the rule does not combine with others of its level (see below).
 - `validFrom` / `validUntil` – ISO 8601 instants; the start counts, the end does not.
+
+## Rules from JSON
+
+Rules are plain data, so they usually come from a file, a database or an admin form – places the
+TypeScript types do not reach. `validateRules` checks such input and returns every problem with
+the place it is in; `parseRules` returns the rules or throws one error that lists them all.
+
+```ts
+import { parseRules, validateRules } from 'open-pricing-engine';
+
+validateRules([
+  { id: 'spring', kind: 'percentOff', rate: 15000 },
+  { id: 'spring', kind: 'cartAmountOff', amount: 500, minAmout: 5000 },
+]);
+// [
+//   { path: 'rules[0].rate', message: 'must be at most 10000' },
+//   { path: 'rules[1].minAmout', message: 'is not a known field' },
+//   { path: 'rules[1].id', message: '"spring" is already used by rules[0]' },
+// ]
+
+const rules = parseRules(JSON.parse(text)); // Rule[], or a RuleFormatError with `.issues`
+```
+
+It reports wrong types, missing fields, numbers out of range, dates that are not dates, an end
+before the start, ids used twice and fields the rule kind does not have. `price` runs its own
+checks as before and stops at the first problem; `validateRules` is for showing all of them to
+whoever edits the rules.
 
 ## How a cart is priced
 
@@ -165,6 +192,9 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
   tax per rate and partial refunds both need to know which line a discount belongs to.
 - **No currency field.** The engine never converts or formats; it works in the minor units of
   whatever one currency the cart is in.
+- **An unknown field is an error.** A mistyped `minAmount` would otherwise be dropped silently
+  and the offer would apply to every cart. `validateRules` reports fields a rule kind does not
+  have instead of ignoring them.
 
 ## Limits
 
@@ -179,7 +209,7 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
 ## Roadmap
 
 - Bundles across lines ("buy A, get B free")
-- A JSON Schema for rules, so they can be validated where they are edited
+- A JSON Schema for rules, generated from the same table `validateRules` uses, for editors
 - Fixed-price bundles ("menu deals")
 
 ## Development
