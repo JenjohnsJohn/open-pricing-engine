@@ -84,6 +84,21 @@ export interface BundlePriceRule extends RuleBase {
 }
 
 /**
+ * A set with slots for a fixed price: one unit from every slot costs `price`
+ * together ("one main, one side and one drink for 10.00" is three slots and
+ * price 1000). A slot is a target that names skus, tags or both; a line
+ * belongs to the first slot that matches it. With a `target`, only lines it
+ * matches can fill a slot. The dearest units of each slot go into the sets,
+ * and a set is only made while it costs less than its units do.
+ */
+export interface BundleSlotsRule extends RuleBase {
+  kind: 'bundleSlots';
+  /** At least two slots; each needs at least one sku or tag. */
+  slots: readonly Target[];
+  price: Minor;
+}
+
+/**
  * A gift with a purchase: for every `buy` units on the targeted lines, `free`
  * units on the `gift` lines cost nothing ("buy 2 bags of beans, get a mug
  * free" is buy 2, free 1, with the beans as `target` and the mug as `gift`).
@@ -136,6 +151,7 @@ export type LineRule =
   | BuyXGetYRule
   | CheapestFreeRule
   | BundlePriceRule
+  | BundleSlotsRule
   | GiftWithRule
   | GiftFromAmountRule;
 export type CartRule = CartPercentOffRule | CartAmountOffRule;
