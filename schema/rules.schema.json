@@ -1,0 +1,780 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/JenjohnsJohn/open-pricing-engine/main/schema/rules.schema.json",
+  "title": "Rules of open-pricing-engine",
+  "description": "A list of pricing rules. Amounts are whole minor units (cents), rates are basis points (1000 is 10 %). Not checked here: ids used twice, validUntil later than validFrom, cheapestFree.free less than groupSize, and whether a date can be read - validateRules checks those.",
+  "type": "array",
+  "items": {
+    "oneOf": [
+      {
+        "title": "percentOff",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "percentOff"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "rate": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "rate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "amountOffUnit",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "amountOffUnit"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "tieredPrice",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "tieredPrice"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "tiers": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "minQuantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "unitPrice": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "minQuantity",
+                "unitPrice"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "tiers"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "buyXGetY",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "buyXGetY"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "buy": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "free": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "buy",
+          "free"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "cheapestFree",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "cheapestFree"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "groupSize": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 9007199254740991
+          },
+          "free": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "groupSize",
+          "free"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "bundlePrice",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "bundlePrice"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 9007199254740991
+          },
+          "price": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "size",
+          "price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "giftWith",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "giftWith"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "buy": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "gift": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "skus"
+                ],
+                "properties": {
+                  "skus": {
+                    "type": "array",
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "tags"
+                ],
+                "properties": {
+                  "tags": {
+                    "type": "array",
+                    "minItems": 1
+                  }
+                }
+              }
+            ]
+          },
+          "free": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "buy",
+          "gift",
+          "free"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "giftFromAmount",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "giftFromAmount"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "minAmount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "gift": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "skus"
+                ],
+                "properties": {
+                  "skus": {
+                    "type": "array",
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "tags"
+                ],
+                "properties": {
+                  "tags": {
+                    "type": "array",
+                    "minItems": 1
+                  }
+                }
+              }
+            ]
+          },
+          "free": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "minAmount",
+          "gift",
+          "free"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "cartPercentOff",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "cartPercentOff"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "rate": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "minAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "rate"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "title": "cartAmountOff",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "const": "cartAmountOff"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "exclusive": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An ISO 8601 date and time."
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "skus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "minAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "amount"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

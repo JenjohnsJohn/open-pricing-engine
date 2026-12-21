@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 – 2026-12-21
+
+- `rulesSchema()` returns the rule list as a JSON Schema (draft 2020-12), for editors, forms and
+  services in other languages. It is built from the table `validateRules` checks with, so the two
+  agree on every field: types, ranges, required and unknown fields.
+- The same schema is in the package as `schema/rules.schema.json` (also importable as
+  `open-pricing-engine/rules.schema.json`). `npm run schema` writes it; a test fails when it is
+  behind the table.
+- Not in the schema, and still checked by `validateRules`: ids used twice, an end before the
+  start, `cheapestFree.free` against `groupSize`, and whether a date can be read.
+
 ## 0.7.0 – 2026-12-21
 
 - `giftFromAmount`: a gift from an amount on. When the targeted lines together cost at least

@@ -103,6 +103,40 @@ before the start, ids used twice and fields the rule kind does not have. `price`
 checks as before and stops at the first problem; `validateRules` is for showing all of them to
 whoever edits the rules.
 
+### A JSON Schema for the rules
+
+`validateRules` runs where the package runs. For the places it does not – an editor that completes
+and underlines a rules file, an admin form, a service in another language – the same checks exist
+as a JSON Schema (draft 2020-12): `rulesSchema()` returns it, and `schema/rules.schema.json` is the
+same thing as a file. Both come from the one table `validateRules` checks with, and a test fails
+when the file is behind.
+
+```ts
+import { rulesSchema } from 'open-pricing-engine';
+
+const schema = rulesSchema(); // hand it to any JSON Schema validator or form generator
+```
+
+In VS Code, a rules file gets completion and underlined mistakes with this in the settings:
+
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["rules.json"],
+      "url": "https://raw.githubusercontent.com/JenjohnsJohn/open-pricing-engine/main/schema/rules.schema.json"
+    }
+  ]
+}
+```
+
+The schema takes everything `validateRules` takes, and finds the same mistakes in a single field:
+types, ranges, missing fields, unknown fields, a gift that names nothing. Four checks are not in
+it, because a schema cannot compare two values or read a date the way the engine does: an id used
+twice, an end before the start, a `cheapestFree` whose `free` is not less than `groupSize`, and a
+date that cannot be read. So the schema is for early feedback, and `parseRules` still stands in
+front of `price`.
+
 ## How a cart is priced
 
 1. Each line starts at `unitPrice * quantity`.
@@ -268,7 +302,6 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
 
 ## Roadmap
 
-- A JSON Schema for rules, generated from the same table `validateRules` uses, for editors
 - Bundles with slots ("one main, one side, one drink" for a fixed price)
 
 ## Development
@@ -276,6 +309,7 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
 ```sh
 npm install
 npm test        # type-check, build, run the tests (Node's own test runner)
+npm run schema  # write schema/rules.schema.json again after changing a rule kind
 ```
 
 Node 22 or newer. Issues and pull requests are welcome.
