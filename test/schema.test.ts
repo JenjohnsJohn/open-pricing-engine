@@ -43,7 +43,7 @@ function fits(schema: JsonSchema, value: unknown): boolean {
         );
       case 'additionalProperties': {
         assert.equal(arg, false);
-        const known = Object.keys((schema['properties'] ?? {}) as object);
+        const known = Object.keys(schema['properties'] ?? {});
         return !isRecord(value) || Object.keys(value).every((key) => known.includes(key));
       }
       case 'anyOf':
