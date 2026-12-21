@@ -1,0 +1,51 @@
+# Contributing
+
+Thanks for looking. This is a small engine with a narrow job, so a few rules keep it that way.
+
+## Setup
+
+```sh
+npm install
+npm test          # type-check, build, run the tests
+npm run example   # price the café order in example/checkout.ts
+```
+
+Node 22 or newer. There are no runtime dependencies and none should be added; the development
+dependencies are TypeScript and the Node types.
+
+## What a change needs
+
+- **Tests.** Every rule kind and option has tests in `test/`. A fix comes with a test that fails
+  without it.
+- **Whole numbers only.** Amounts are minor units and rates are basis points. No floats, no
+  fractions of a cent; divide with `divideRounded` or split with `allocate` from `src/money.ts`.
+- **Quotes that add up.** `assertAddsUp` in `test/engine.test.ts` states what must hold for every
+  quote: adjustments sum to the line's discount, net plus tax is gross, the rule outcomes sum to
+  the discount total. Call it in new engine tests.
+- **No state and no clock.** `price` is a function of its arguments. Tests pass `options.at`.
+- **A CHANGELOG entry** for anything a user of the package can see.
+
+## Adding a rule kind
+
+1. The type in `src/types.ts`, added to `LineRule` or `CartRule`.
+2. The calculation in `src/engine.ts`, and the check in `checkRules`.
+3. A row in the table in `src/validate.ts` – the compiler asks for it – so `validateRules` knows
+   the fields.
+4. Tests, a row in the README table, a CHANGELOG entry.
+
+A rule should explain itself in the quote: an adjustment on each line it changed and one outcome.
+If a rule needs a business decision with more than one common reading (which units are free, where
+rounding happens), write the choice into the README section "Decisions".
+
+## What stays out
+
+- Coupon codes, customer groups, usage limits: deciding which rules are on offer happens before
+  `price` is called.
+- Currency conversion and formatting.
+- Country-specific tax logic beyond rates, inclusive / exclusive prices and where rounding happens.
+
+## Reporting a wrong price
+
+The most useful report is the call itself: lines, rules, options (with `at`), the quote you got
+and the amount you expected. Rules and carts are plain data, so they paste well into an issue.
+Please leave out real customer or order data.
