@@ -34,6 +34,7 @@ describe('validateRules', () => {
       { id: 'h', kind: 'bundlePrice', size: 3, price: 1000 },
       { id: 'i', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'], tags: ['gifts'] } },
       { id: 'j', kind: 'giftFromAmount', minAmount: 3000, free: 1, gift: { skus: ['mug'] } },
+      { id: 'k', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { skus: ['fries'] }], price: 1000 },
     ];
     assert.deepEqual(validateRules(rules), []);
     assert.deepEqual(validateRules([]), []);
@@ -198,6 +199,31 @@ describe('validateRules', () => {
       paths([{ id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: { skus: [''], sku: 'mug' } }]),
       ['rules[0].gift.skus[0]', 'rules[0].gift.sku'],
     );
+  });
+
+  test('bundleSlots: the slots and the price are checked', () => {
+    const main = { tags: ['main'] };
+    assert.deepEqual(paths([{ id: 'a', kind: 'bundleSlots' }]), ['rules[0].slots', 'rules[0].price']);
+    for (const slots of [[], [main], main, 'main']) {
+      assert.deepEqual(validateRules([{ id: 'a', kind: 'bundleSlots', slots, price: 1000 }]), [
+        { path: 'rules[0].slots', message: 'must be a list with at least two slots' },
+      ]);
+    }
+    // A slot that names nothing would take every line.
+    assert.deepEqual(
+      validateRules([{ id: 'a', kind: 'bundleSlots', slots: [main, {}, { skus: [] }], price: 1000 }]),
+      [
+        { path: 'rules[0].slots[1]', message: 'must name at least one sku or tag' },
+        { path: 'rules[0].slots[2]', message: 'must name at least one sku or tag' },
+      ],
+    );
+    assert.deepEqual(
+      paths([{ id: 'a', kind: 'bundleSlots', slots: [main, 'side', { tag: ['x'] }], price: -1 }]),
+      ['rules[0].slots[1]', 'rules[0].slots[2].tag', 'rules[0].price'],
+    );
+    // What validateRules takes, price takes.
+    const rules = parseRules([{ id: 'a', kind: 'bundleSlots', slots: [main, { tags: ['side'] }], price: 1000 }]);
+    assert.equal(price([{ sku: 'tea', unitPrice: 200, quantity: 1 }], rules).total, 200);
   });
 
   test('giftFromAmount: the amount, free and the gift are checked', () => {
