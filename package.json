@@ -1,6 +1,6 @@
 {
   "name": "open-pricing-engine",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Prices a cart from declarative rules: discounts, tiers, bundles, cart offers and tax, in integer minor units, with a reason for every amount.",
   "license": "MIT",
   "type": "module",
@@ -10,10 +10,12 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
-    }
+    },
+    "./rules.schema.json": "./schema/rules.schema.json"
   },
   "files": [
-    "dist/src"
+    "dist/src",
+    "schema"
   ],
   "engines": {
     "node": ">=22"
@@ -21,7 +23,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test \"dist/test/*.test.js\"",
-    "example": "npm run build && node dist/example/checkout.js"
+    "example": "npm run build && node dist/example/checkout.js",
+    "schema": "npm run build && node dist/scripts/write-schema.js"
   },
   "repository": {
     "type": "git",
