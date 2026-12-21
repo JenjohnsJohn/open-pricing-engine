@@ -1,0 +1,49 @@
+// A small café order, priced with four rules. Run with: npm run example
+import { price, type CartLine, type Rule } from '../src/index.js';
+
+const cart: CartLine[] = [
+  { sku: 'espresso', unitPrice: 280, quantity: 3, tags: ['drinks'], taxRate: 1900 },
+  { sku: 'croissant', unitPrice: 320, quantity: 2, tags: ['food'], taxRate: 700 },
+  { sku: 'beans-250g', unitPrice: 1190, quantity: 5, tags: ['retail'], taxRate: 700 },
+];
+
+const rules: Rule[] = [
+  { id: '3-for-2-espresso', kind: 'buyXGetY', buy: 2, free: 1, target: { skus: ['espresso'] } },
+  {
+    id: 'beans-volume',
+    kind: 'tieredPrice',
+    tiers: [
+      { minQuantity: 3, unitPrice: 1090 },
+      { minQuantity: 5, unitPrice: 990 },
+    ],
+    target: { tags: ['retail'] },
+  },
+  {
+    id: 'summer-2026',
+    kind: 'percentOff',
+    rate: 1000,
+    validFrom: '2026-06-01T00:00:00+02:00',
+    validUntil: '2026-09-01T00:00:00+02:00',
+  },
+  { id: 'over-50-euro', kind: 'cartAmountOff', amount: 500, minAmount: 5000 },
+];
+
+// Prices on a café menu contain tax, so the tax part is worked out of them.
+const quote = price(cart, rules, { at: new Date('2026-12-21T09:00:00+01:00'), taxMode: 'inclusive' });
+
+const euro = (minor: number): string => `${(minor / 100).toFixed(2)} EUR`;
+
+for (const line of quote.lines) {
+  console.log(`${line.quantity} x ${line.sku.padEnd(12)} ${euro(line.listAmount).padStart(10)}`);
+  for (const adjustment of line.adjustments) {
+    console.log(`      ${adjustment.ruleId.padEnd(18)} -${euro(adjustment.amount)}`);
+  }
+}
+console.log(`\nTotal ${euro(quote.total)} (discounts ${euro(quote.discountTotal)})`);
+for (const tax of quote.taxes) {
+  console.log(`  contains ${tax.rate / 100} % tax: ${euro(tax.tax)} on ${euro(tax.net)}`);
+}
+console.log('\nRules:');
+for (const outcome of quote.rules) {
+  console.log(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}`);
+}
