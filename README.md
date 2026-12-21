@@ -1,0 +1,157 @@
+# open-pricing-engine
+
+[![CI](https://github.com/JenjohnsJohn/open-pricing-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/JenjohnsJohn/open-pricing-engine/actions/workflows/ci.yml)
+
+Prices a cart from declarative rules – discounts, quantity tiers, "3 for 2", cart offers and tax –
+and says for every cent which rule it came from. TypeScript, no runtime dependencies, no state.
+
+> Status: 0.1.0. The rule format may still change. Not published to npm.
+
+## Why
+
+Pricing code tends to grow inside a checkout until nobody can say why an order cost what it did.
+This engine keeps it in one pure function:
+
+- **Rules are data.** A rule is a plain object, so it can live in a database or a JSON file and be
+  edited without a release.
+- **Whole numbers only.** Amounts are minor units (cents) and rates are basis points, so there is
+  no floating-point drift and the lines always add up to the total.
+- **Every amount has a reason.** Each line of the result lists the rules that changed it, and each
+  rule reports whether it applied, was blocked, was outside its dates or missed its minimum.
+- **The same input gives the same quote.** The pricing moment is an argument, so a quote can be
+  reproduced later and tested without mocking a clock.
+
+## Example
+
+```ts
+import { price, type CartLine, type Rule } from 'open-pricing-engine';
+
+const cart: CartLine[] = [
+  { sku: 'espresso', unitPrice: 280, quantity: 3, tags: ['drinks'], taxRate: 1900 },
+  { sku: 'beans-250g', unitPrice: 1190, quantity: 5, tags: ['retail'], taxRate: 700 },
+];
+
+const rules: Rule[] = [
+  { id: '3-for-2-espresso', kind: 'buyXGetY', buy: 2, free: 1, target: { skus: ['espresso'] } },
+  { id: 'over-50-euro', kind: 'cartAmountOff', amount: 500, minAmount: 5000 },
+];
+
+const quote = price(cart, rules, { taxMode: 'inclusive' });
+
+quote.total;                 // 6010
+quote.lines[0].adjustments;  // [{ ruleId: '3-for-2-espresso', amount: 280 },
+                             //  { ruleId: 'over-50-euro', amount: 43 }]
+quote.rules;                 // [{ ruleId: '3-for-2-espresso', status: 'applied', amount: 280 },
+                             //  { ruleId: 'over-50-euro', status: 'applied', amount: 500 }]
+```
+
+A longer order is in [`example/checkout.ts`](example/checkout.ts):
+
+```sh
+npm install
+npm run example
+```
+
+## Rules
+
+| `kind` | What it does | Fields |
+| --- | --- | --- |
+| `percentOff` | A share off each targeted line | `rate` (basis points) |
+| `amountOffUnit` | A fixed amount off every unit, never below zero | `amount` |
+| `tieredPrice` | A unit price by quantity; the highest tier reached counts | `tiers: [{ minQuantity, unitPrice }]` |
+| `buyXGetY` | For every `buy` paid units, `free` more cost nothing | `buy`, `free` |
+| `cartPercentOff` | A share off the targeted lines together | `rate`, `minAmount?` |
+| `cartAmountOff` | A fixed amount off the targeted lines together | `amount`, `minAmount?` |
+
+Every rule also takes:
+
+- `id` – required and unique; it is how the quote refers to the rule.
+- `target` – `{ skus?, tags? }`; a line matches when its sku is listed or it has one of the tags.
+  Without a target the rule is for every line.
+- `priority` – higher goes first; equal priorities keep the order of the array.
+- `exclusive` – the rule does not combine with others of its level (see below).
+- `validFrom` / `validUntil` – ISO 8601 instants; the start counts, the end does not.
+
+## How a cart is priced
+
+1. Each line starts at `unitPrice * quantity`.
+2. **Line rules** run in priority order. A rule works on what the earlier rules left of the line,
+   so 10 % off after 1.00 off is 10 % of the reduced amount.
+3. **Cart rules** run afterwards, on the amounts the line rules left. `minAmount` is compared with
+   the sum of the targeted lines. The discount is spread over those lines in proportion to their
+   amounts; leftover cents go to the lines that lost the largest fraction, so the parts add up to
+   the discount exactly.
+4. **Tax** is worked out per line from its discounted amount. With `taxMode: 'exclusive'` (default)
+   prices are net and tax is added; with `'inclusive'` prices contain tax and the net part is taken
+   out. Rounding is half up, per line.
+
+Exclusive rules: an exclusive line rule is left out on a line that an earlier rule already
+reduced, and once it has applied to a line, later line rules skip that line. Cart rules have the
+same relation to each other. Line rules and cart rules do not block one another.
+
+## The quote
+
+```ts
+interface Quote {
+  lines: QuoteLine[];      // sku, quantity, unitPrice, listAmount, adjustments, discount,
+                           // taxRate, net, tax, gross
+  rules: RuleOutcome[];    // one per rule: applied | notValidNow | noEffect | belowMinimum | blocked
+  listTotal: number;
+  discountTotal: number;
+  netTotal: number;
+  taxTotal: number;
+  total: number;           // what the customer pays
+  taxes: { rate: number; net: number; tax: number }[];
+}
+```
+
+These always hold, and the tests check them on every priced cart:
+
+- a line's adjustments add up to its `discount`, and `net + tax = gross`;
+- the amounts of all rule outcomes add up to `discountTotal`;
+- `total = netTotal + taxTotal`, and `taxes` adds up to `taxTotal`.
+
+Invalid input (fractions of a cent, a quantity below one, a rate above 100 %, a date that does not
+parse, the same rule id twice) throws a `PricingError` instead of producing a quote.
+
+## Decisions
+
+- **Tax is rounded per line, not per rate.** Some jurisdictions and receipt formats expect the
+  rounding on the total of each rate instead; the two can differ by a cent. Per line was chosen
+  because each line then adds up on its own, which is what a refund of a single line needs.
+- **A tier is a ceiling.** `tieredPrice` never raises a line that another rule already brought
+  below the tier price.
+- **Cart discounts are written back to the lines.** There is no separate "order discount" row:
+  tax per rate and partial refunds both need to know which line a discount belongs to.
+- **No currency field.** The engine never converts or formats; it works in the minor units of
+  whatever one currency the cart is in.
+
+## Limits
+
+- One currency per cart; currencies without two decimals work as long as amounts are given in
+  their smallest unit.
+- No customer-specific rules, usage limits per customer or coupon codes: decide which rules are
+  on offer before calling `price`, and pass only those.
+- `buyXGetY` gives the free units from the same line; "buy A, get B free" across lines is not
+  covered yet.
+- Tax rules are not legal advice: rates and rounding requirements differ by country.
+
+## Roadmap
+
+- Rounding tax per rate as an option
+- "Cheapest item free" and bundles across lines
+- A JSON Schema for rules, so they can be validated where they are edited
+- Fixed-price bundles ("menu deals")
+
+## Development
+
+```sh
+npm install
+npm test        # type-check, build, run the tests (Node's own test runner)
+```
+
+Node 22 or newer. Issues and pull requests are welcome.
+
+## Licence
+
+MIT
