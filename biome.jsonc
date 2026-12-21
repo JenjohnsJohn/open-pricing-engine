@@ -1,0 +1,21 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "files": {
+    "includes": ["src/**", "test/**", "example/**", "scripts/**"]
+  },
+  // Lint only. The code is formatted by hand in one style (two spaces, single quotes, 100 columns);
+  // turning the formatter on would be a pull request of its own.
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "complexity": {
+        // The schema tests read JSON Schema objects typed as records. schema['properties'] says
+        // "a key that may be missing" better than schema.properties does.
+        "useLiteralKeys": "off"
+      }
+    }
+  }
+}
