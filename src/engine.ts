@@ -9,6 +9,7 @@ import {
 } from './money.js';
 import type {
   BundlePriceRule,
+  BundleSlotsRule,
   CartLine,
   CartRule,
   CheapestFreeRule,
@@ -86,10 +87,8 @@ export function price(
     let taken = 0;
     let blocked = false;
     const open: WorkingLine[] = [];
-    // A gift rule changes its gift lines; the lines it counts stay as they are.
-    const changes = isGiftRule(rule) ? rule.gift : rule.target;
     for (const w of working) {
-      if (!matches(changes, w.line)) continue;
+      if (!changes(rule, w.line)) continue;
       if (w.closed || (rule.exclusive === true && w.adjustments.length > 0)) {
         blocked = true;
         continue;
@@ -101,11 +100,13 @@ export function price(
         ? cheapestFree(rule, open)
         : rule.kind === 'bundlePrice'
           ? bundlePrice(rule, open)
-          : rule.kind === 'giftWith'
-            ? giftWith(rule, working, open)
-            : rule.kind === 'giftFromAmount'
-              ? freeUnits(open, rule.free)
-              : open.map((w) => lineDiscount(rule, w));
+          : rule.kind === 'bundleSlots'
+            ? bundleSlots(rule, open)
+            : rule.kind === 'giftWith'
+              ? giftWith(rule, working, open)
+              : rule.kind === 'giftFromAmount'
+                ? freeUnits(open, rule.free)
+                : open.map((w) => lineDiscount(rule, w));
     open.forEach((w, i) => {
       const off = Math.min(discounts[i] ?? 0, w.amount);
       if (off <= 0) return;
@@ -356,8 +357,88 @@ function bundlePrice(rule: BundlePriceRule, lines: readonly WorkingLine[]): Mino
   return off <= 0 ? lines.map(() => 0) : allocate(off, amounts);
 }
 
+/**
+ * What a set with slots takes off each of the given lines.
+ *
+ * A line fills the first slot that matches it. In every slot the dearest
+ * units come first, by what a unit costs after the earlier rules; lines with
+ * the same unit amount give theirs in cart order. Sets are made from the top:
+ * the first takes the dearest unit of every slot, the next the dearest that
+ * are left. So each set is worth no more than the one before, and the sets
+ * stop at the first one whose units cost `price` or less - a rule never
+ * raises a price. The difference between what the units in sets cost and the
+ * price of the sets is spread over their lines by amount.
+ */
+function bundleSlots(rule: BundleSlotsRule, lines: readonly WorkingLine[]): Minor[] {
+  const none = lines.map(() => 0);
+  const slots = rule.slots.map((): { w: WorkingLine; index: number }[] => []);
+  lines.forEach((w, index) => {
+    const slot = rule.slots.findIndex((target) => matches(target, w.line));
+    slots[slot]?.push({ w, index });
+  });
+  if (slots.some((slot) => slot.length === 0)) return none;
+  for (const slot of slots) {
+    // a.amount / a.quantity > b.amount / b.quantity, without dividing.
+    slot.sort(
+      (a, b) =>
+        b.w.amount * a.w.line.quantity - a.w.amount * b.w.line.quantity || a.index - b.index,
+    );
+  }
+
+  // Walk down all slots at once. While no slot moves on to its next line, the
+  // next set is worth the same as the last one, so whole runs are taken.
+  const inSets = lines.map(() => 0);
+  const position = slots.map(() => 0);
+  const used = slots.map(() => 0);
+  let sets = 0;
+  for (;;) {
+    const current = slots.map((slot, i) => slot[position[i] ?? 0]);
+    if (current.some((entry) => entry === undefined)) break;
+    const entries = current as { w: WorkingLine; index: number }[];
+    if (!costsMoreThan(entries.map((entry) => entry.w), rule.price)) break;
+    const run = Math.min(...entries.map((entry, i) => entry.w.line.quantity - (used[i] ?? 0)));
+    sets += run;
+    entries.forEach((entry, i) => {
+      inSets[entry.index] = (inSets[entry.index] ?? 0) + run;
+      used[i] = (used[i] ?? 0) + run;
+      if (used[i] === entry.w.line.quantity) {
+        position[i] = (position[i] ?? 0) + 1;
+        used[i] = 0;
+      }
+    });
+  }
+  if (sets === 0) return none;
+
+  const target = sets * rule.price;
+  if (!Number.isSafeInteger(target)) {
+    throw new PricingError(`rule ${rule.id}: amount is too large to calculate exactly`);
+  }
+  const amounts = lines.map((w, i) => {
+    const count = inSets[i] ?? 0;
+    return count === 0 ? 0 : divideRounded(w.amount * count, w.line.quantity);
+  });
+  const off = amounts.reduce((sum, amount) => sum + amount, 0) - target;
+  return off <= 0 ? none : allocate(off, amounts);
+}
+
+/**
+ * Whether one unit of each line together costs more than `price`. A unit
+ * costs `amount / quantity`, which need not be a whole number after earlier
+ * rules, so the fractions are added exactly instead of rounded.
+ */
+function costsMoreThan(lines: readonly WorkingLine[], price: Minor): boolean {
+  let numerator = 0n;
+  let denominator = 1n;
+  for (const w of lines) {
+    const quantity = BigInt(w.line.quantity);
+    numerator = numerator * quantity + BigInt(w.amount) * denominator;
+    denominator *= quantity;
+  }
+  return numerator > BigInt(price) * denominator;
+}
+
 function lineDiscount(
-  rule: Exclude<LineRule, CheapestFreeRule | BundlePriceRule | GiftRule>,
+  rule: Exclude<LineRule, CheapestFreeRule | BundlePriceRule | BundleSlotsRule | GiftRule>,
   w: WorkingLine,
 ): Minor {
   const quantity = w.line.quantity;
@@ -391,6 +472,23 @@ function isLineRule(rule: Rule): rule is LineRule {
 
 function isCartRule(rule: Rule): rule is CartRule {
   return !isLineRule(rule);
+}
+
+/**
+ * Whether a line rule can change this line. A gift rule changes its gift
+ * lines, and the lines it counts stay as they are; a set with slots changes
+ * the lines that fill a slot.
+ */
+function changes(rule: LineRule, line: CartLine): boolean {
+  if (isGiftRule(rule)) return matches(rule.gift, line);
+  if (rule.kind === 'bundleSlots') {
+    return matches(rule.target, line) && rule.slots.some((slot) => matches(slot, line));
+  }
+  return matches(rule.target, line);
+}
+
+function names(target: Target | undefined): boolean {
+  return (target?.skus?.length ?? 0) > 0 || (target?.tags?.length ?? 0) > 0;
 }
 
 function matches(target: Target | undefined, line: CartLine): boolean {
@@ -459,14 +557,25 @@ function checkRules(rules: readonly Rule[]): void {
         assertWhole(rule.size, `${name}: size`, 2);
         assertWhole(rule.price, `${name}: price`);
         break;
+      case 'bundleSlots': {
+        // Rules can come from JSON, where the type does not make `slots` a list.
+        const slots = rule.slots as readonly (Target | undefined)[] | undefined;
+        if (!Array.isArray(slots) || slots.length < 2) {
+          throw new PricingError(`${name}: slots needs at least two slots`);
+        }
+        if (!slots.every(names)) {
+          throw new PricingError(`${name}: every slot needs at least one sku or tag`);
+        }
+        assertWhole(rule.price, `${name}: price`);
+        break;
+      }
       case 'giftWith':
       case 'giftFromAmount': {
         if (rule.kind === 'giftWith') assertWhole(rule.buy, `${name}: buy`, 1);
         else assertWhole(rule.minAmount, `${name}: minAmount`, 1);
         assertWhole(rule.free, `${name}: free`, 1);
         // Rules can come from JSON, where the type does not make `gift` required.
-        const gift = rule.gift as Target | undefined;
-        if ((gift?.skus?.length ?? 0) === 0 && (gift?.tags?.length ?? 0) === 0) {
+        if (!names(rule.gift as Target | undefined)) {
           throw new PricingError(`${name}: gift needs at least one sku or tag`);
         }
         break;
