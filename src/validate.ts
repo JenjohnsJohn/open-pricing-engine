@@ -8,85 +8,135 @@ export interface RuleIssue {
   message: string;
 }
 
+/** A JSON Schema, as far as this package writes one. */
+export type JsonSchema = { readonly [keyword: string]: unknown };
+
 type Check = (value: unknown, path: string, issues: RuleIssue[]) => void;
 
-const whole =
-  (min: number, max?: number): Check =>
-  (value, path, issues) => {
+/** How one field is checked, and the same thing said as a JSON Schema. */
+interface Field {
+  check: Check;
+  schema: JsonSchema;
+}
+
+const whole = (min: number, max: number = Number.MAX_SAFE_INTEGER): Field => ({
+  check: (value, path, issues) => {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) {
       issues.push({ path, message: `must be a whole number of at least ${min}` });
-    } else if (max !== undefined && value > max) {
+    } else if (value > max) {
       issues.push({ path, message: `must be at most ${max}` });
     }
-  };
+  },
+  schema: { type: 'integer', minimum: min, maximum: max },
+});
 
-const text: Check = (value, path, issues) => {
-  if (typeof value !== 'string' || value === '') {
-    issues.push({ path, message: 'must be a text that is not empty' });
-  }
+const text: Field = {
+  check: (value, path, issues) => {
+    if (typeof value !== 'string' || value === '') {
+      issues.push({ path, message: 'must be a text that is not empty' });
+    }
+  },
+  schema: { type: 'string', minLength: 1 },
 };
 
-const flag: Check = (value, path, issues) => {
-  if (typeof value !== 'boolean') issues.push({ path, message: 'must be true or false' });
+const flag: Field = {
+  check: (value, path, issues) => {
+    if (typeof value !== 'boolean') issues.push({ path, message: 'must be true or false' });
+  },
+  schema: { type: 'boolean' },
 };
 
-const instant: Check = (value, path, issues) => {
-  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
-    issues.push({ path, message: 'must be an ISO 8601 date and time' });
-  }
+const instant: Field = {
+  check: (value, path, issues) => {
+    if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+      issues.push({ path, message: 'must be an ISO 8601 date and time' });
+    }
+  },
+  // No `format`: validators differ in whether they enforce it, and the schema
+  // must not turn down a date that `validateRules` takes.
+  schema: { type: 'string', minLength: 1, description: 'An ISO 8601 date and time.' },
 };
 
-const priority: Check = (value, path, issues) => {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-    issues.push({ path, message: 'must be a whole number' });
-  }
+const priority: Field = {
+  check: (value, path, issues) => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
+      issues.push({ path, message: 'must be a whole number' });
+    }
+  },
+  schema: {
+    type: 'integer',
+    minimum: Number.MIN_SAFE_INTEGER,
+    maximum: Number.MAX_SAFE_INTEGER,
+  },
 };
 
-const texts: Check = (value, path, issues) => {
-  if (!Array.isArray(value)) {
-    issues.push({ path, message: 'must be a list of texts' });
-    return;
-  }
-  value.forEach((item, index) => text(item, `${path}[${index}]`, issues));
+const texts: Field = {
+  check: (value, path, issues) => {
+    if (!Array.isArray(value)) {
+      issues.push({ path, message: 'must be a list of texts' });
+      return;
+    }
+    value.forEach((item, index) => text.check(item, `${path}[${index}]`, issues));
+  },
+  schema: { type: 'array', items: text.schema },
 };
 
-const target: Check = (value, path, issues) => {
-  if (!isRecord(value)) {
-    issues.push({ path, message: 'must be an object with skus, tags or both' });
-    return;
-  }
-  checkKeys(value, path, { skus: texts, tags: texts }, [], issues);
+const targetFields: Record<string, Field> = { skus: texts, tags: texts };
+
+const target: Field = {
+  check: (value, path, issues) => {
+    if (!isRecord(value)) {
+      issues.push({ path, message: 'must be an object with skus, tags or both' });
+      return;
+    }
+    checkKeys(value, path, targetFields, [], issues);
+  },
+  schema: objectSchema(targetFields, []),
 };
 
 /** A target that names something: without a sku or a tag every line would be a gift. */
-const gift: Check = (value, path, issues) => {
-  const before = issues.length;
-  target(value, path, issues);
-  if (issues.length > before || !isRecord(value)) return;
-  const names = (list: unknown): number => (Array.isArray(list) ? list.length : 0);
-  if (names(value['skus']) + names(value['tags']) === 0) {
-    issues.push({ path, message: 'must name at least one sku or tag' });
-  }
+const gift: Field = {
+  check: (value, path, issues) => {
+    const before = issues.length;
+    target.check(value, path, issues);
+    if (issues.length > before || !isRecord(value)) return;
+    const names = (list: unknown): number => (Array.isArray(list) ? list.length : 0);
+    if (names(value['skus']) + names(value['tags']) === 0) {
+      issues.push({ path, message: 'must name at least one sku or tag' });
+    }
+  },
+  schema: {
+    ...target.schema,
+    anyOf: (['skus', 'tags'] as const).map((list) => ({
+      required: [list],
+      properties: { [list]: { type: 'array', minItems: 1 } },
+    })),
+  },
 };
 
-const tiers: Check = (value, path, issues) => {
-  if (!Array.isArray(value) || value.length === 0) {
-    issues.push({ path, message: 'must be a list with at least one tier' });
-    return;
-  }
-  value.forEach((tier, index) => {
-    const at = `${path}[${index}]`;
-    if (!isRecord(tier)) {
-      issues.push({ path: at, message: 'must be an object with minQuantity and unitPrice' });
+const tierFields: Record<string, Field> = { minQuantity: whole(1), unitPrice: whole(0) };
+const tierRequired = ['minQuantity', 'unitPrice'];
+
+const tiers: Field = {
+  check: (value, path, issues) => {
+    if (!Array.isArray(value) || value.length === 0) {
+      issues.push({ path, message: 'must be a list with at least one tier' });
       return;
     }
-    const fields = { minQuantity: whole(1), unitPrice: whole(0) };
-    checkKeys(tier, at, fields, ['minQuantity', 'unitPrice'], issues);
-  });
+    value.forEach((tier, index) => {
+      const at = `${path}[${index}]`;
+      if (!isRecord(tier)) {
+        issues.push({ path: at, message: 'must be an object with minQuantity and unitPrice' });
+        return;
+      }
+      checkKeys(tier, at, tierFields, tierRequired, issues);
+    });
+  },
+  schema: { type: 'array', minItems: 1, items: objectSchema(tierFields, tierRequired) },
 };
 
 /** What every rule may carry. */
-const common: Record<string, Check> = {
+const common: Record<string, Field> = {
   id: text,
   kind: text,
   priority,
@@ -97,7 +147,7 @@ const common: Record<string, Check> = {
 };
 
 /** What each kind carries on top; `required` lists the fields that must be there. */
-const kinds: Record<Rule['kind'], { fields: Record<string, Check>; required: string[] }> = {
+const kinds: Record<Rule['kind'], { fields: Record<string, Field>; required: string[] }> = {
   percentOff: { fields: { rate: whole(0, 10_000) }, required: ['rate'] },
   amountOffUnit: { fields: { amount: whole(0) }, required: ['amount'] },
   tieredPrice: { fields: { tiers }, required: ['tiers'] },
@@ -202,10 +252,59 @@ export class RuleFormatError extends PricingError {
   }
 }
 
+/**
+ * The rule list as a JSON Schema (draft 2020-12), built from the table
+ * `validateRules` checks with, so the two cannot drift apart. It is for the
+ * places `validateRules` does not run in: an editor that completes and
+ * underlines a rules file, an admin form, a service in another language.
+ *
+ * The schema takes everything `validateRules` takes. Three checks compare
+ * values with each other and are not in it: an id used twice, a `validUntil`
+ * that is not later than `validFrom`, and a `cheapestFree` whose `free` is
+ * not less than `groupSize`. Neither does it check that a date can be read.
+ * So a file that passes the schema still goes through `validateRules` or
+ * `parseRules` before it is priced with.
+ *
+ * The same schema is in the package as `schema/rules.schema.json`.
+ */
+export function rulesSchema(): JsonSchema {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://raw.githubusercontent.com/JenjohnsJohn/open-pricing-engine/main/schema/rules.schema.json',
+    title: 'Rules of open-pricing-engine',
+    description:
+      'A list of pricing rules. Amounts are whole minor units (cents), rates are basis points ' +
+      '(1000 is 10 %). Not checked here: ids used twice, validUntil later than validFrom, ' +
+      'cheapestFree.free less than groupSize, and whether a date can be read - validateRules ' +
+      'checks those.',
+    type: 'array',
+    items: {
+      oneOf: Object.entries(kinds).map(([kind, own]) => ({
+        title: kind,
+        ...objectSchema(
+          { ...common, ...own.fields, kind: { check: text.check, schema: { const: kind } } },
+          ['id', 'kind', ...own.required],
+        ),
+      })),
+    },
+  };
+}
+
+function objectSchema(fields: Record<string, Field>, required: readonly string[]): JsonSchema {
+  const properties: Record<string, JsonSchema> = {};
+  for (const [key, field] of Object.entries(fields)) properties[key] = field.schema;
+  return {
+    type: 'object',
+    properties,
+    ...(required.length > 0 ? { required: [...required] } : {}),
+    additionalProperties: false,
+  };
+}
+
 function checkKeys(
   value: Record<string, unknown>,
   path: string,
-  fields: Record<string, Check>,
+  fields: Record<string, Field>,
   required: readonly string[],
   issues: RuleIssue[],
   reportUnknown = true,
@@ -215,8 +314,8 @@ function checkKeys(
   }
   for (const [key, item] of Object.entries(value)) {
     if (item === undefined) continue;
-    const check = Object.hasOwn(fields, key) ? fields[key] : undefined;
-    if (check !== undefined) check(item, `${path}.${key}`, issues);
+    const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    if (field !== undefined) field.check(item, `${path}.${key}`, issues);
     else if (reportUnknown) issues.push({ path: `${path}.${key}`, message: 'is not a known field' });
   }
 }
