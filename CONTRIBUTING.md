@@ -30,7 +30,8 @@ dependencies are TypeScript and the Node types.
 1. The type in `src/types.ts`, added to `LineRule` or `CartRule`.
 2. The calculation in `src/engine.ts`, and the check in `checkRules`.
 3. A row in the table in `src/validate.ts` – the compiler asks for it – so `validateRules` knows
-   the fields.
+   the fields. Then `npm run schema`: the JSON Schema is written from that table, and a test
+   fails while `schema/rules.schema.json` is behind.
 4. Tests, a row in the README table, a CHANGELOG entry.
 
 A rule should explain itself in the quote: an adjustment on each line it changed and one outcome.
