@@ -5,7 +5,7 @@
 Prices a cart from declarative rules – discounts, quantity tiers, "3 for 2", cart offers and tax –
 and says for every cent which rule it came from. TypeScript, no runtime dependencies, no state.
 
-> Status: 0.2.0. The rule format may still change. Not published to npm.
+> Status: 0.3.0. The rule format may still change. Not published to npm.
 
 ## Why
 
@@ -60,6 +60,7 @@ npm run example
 | `amountOffUnit` | A fixed amount off every unit, never below zero | `amount` |
 | `tieredPrice` | A unit price by quantity; the highest tier reached counts | `tiers: [{ minQuantity, unitPrice }]` |
 | `buyXGetY` | For every `buy` paid units, `free` more cost nothing | `buy`, `free` |
+| `cheapestFree` | Mix and match: for every `groupSize` units on the targeted lines together, the `free` cheapest units cost nothing | `groupSize`, `free` |
 | `cartPercentOff` | A share off the targeted lines together | `rate`, `minAmount?` |
 | `cartAmountOff` | A fixed amount off the targeted lines together | `amount`, `minAmount?` |
 
@@ -85,6 +86,12 @@ Every rule also takes:
    prices are net and tax is added; with `'inclusive'` prices contain tax and the net part is taken
    out. Rounding is half up, per line – or once per rate with `taxRounding: 'rate'` (see
    [Tax rounding](#tax-rounding)).
+
+`cheapestFree` is a line rule that looks at several lines at once: it counts the units of all
+targeted lines, and the free units are the cheapest of the whole count, by what a unit costs
+after the earlier rules. With six units and "3 for 2" the two cheapest of the six are free, not
+the cheapest of each three; that is the reading that gives away least. Units that cost the same
+are taken in cart order.
 
 Exclusive rules: an exclusive line rule is left out on a line that an earlier rule already
 reduced, and once it has applied to a line, later line rules skip that line. Cart rules have the
@@ -165,13 +172,13 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
   their smallest unit.
 - No customer-specific rules, usage limits per customer or coupon codes: decide which rules are
   on offer before calling `price`, and pass only those.
-- `buyXGetY` gives the free units from the same line; "buy A, get B free" across lines is not
-  covered yet.
+- `buyXGetY` gives the free units from the same line and `cheapestFree` from the cheapest
+  targeted units; "buy A, get B free" with a named gift is not covered yet.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
 
-- "Cheapest item free" and bundles across lines
+- Bundles across lines ("buy A, get B free")
 - A JSON Schema for rules, so they can be validated where they are edited
 - Fixed-price bundles ("menu deals")
 

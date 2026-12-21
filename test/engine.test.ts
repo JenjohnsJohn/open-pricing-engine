@@ -147,6 +147,112 @@ describe('line rules', () => {
   });
 });
 
+describe('cheapest free', () => {
+  const tea: CartLine = { sku: 'tea', unitPrice: 300, quantity: 1, tags: ['drinks'] };
+  const threeForTwo: Rule = { id: 'mix', kind: 'cheapestFree', groupSize: 3, free: 1 };
+
+  test('counts the units of all targeted lines together', () => {
+    // 2 coffee at 3.50 and 1 cake at 4.20: three units, the cheapest one is a coffee.
+    const quote = price([coffee, cake], [threeForTwo], { at });
+    assert.deepEqual(quote.lines.map((l) => l.discount), [350, 0]);
+    assert.deepEqual(quote.rules, [{ ruleId: 'mix', status: 'applied', amount: 350 }]);
+    assert.equal(quote.total, 770);
+    assertAddsUp(quote);
+  });
+
+  test('takes the cheapest units of the whole cart, not of each group', () => {
+    // Six units: 3.00, 3.50, 3.50, 4.20, 4.20, 4.20. Two are free: 3.00 and one 3.50.
+    const quote = price([{ ...cake, quantity: 3 }, coffee, tea], [threeForTwo], { at });
+    assert.deepEqual(quote.lines.map((l) => l.discount), [0, 350, 300]);
+    assert.equal(quote.discountTotal, 650);
+    assertAddsUp(quote);
+  });
+
+  test('can give more than one unit per group', () => {
+    const rule: Rule = { id: 'mix', kind: 'cheapestFree', groupSize: 5, free: 2 };
+    const quote = price([{ ...coffee, quantity: 4 }, tea], [rule], { at });
+    // 3.00 and one of the four coffees.
+    assert.deepEqual(quote.lines.map((l) => l.discount), [350, 300]);
+    assertAddsUp(quote);
+  });
+
+  test('units that cost the same are taken in cart order', () => {
+    const a: CartLine = { sku: 'a', unitPrice: 200, quantity: 2 };
+    const b: CartLine = { sku: 'b', unitPrice: 200, quantity: 2 };
+    const quote = price([a, b], [{ ...threeForTwo, groupSize: 2 }], { at });
+    assert.deepEqual(quote.lines.map((l) => l.discount), [400, 0]);
+    assertAddsUp(quote);
+  });
+
+  test('only targeted lines count and only they give free units', () => {
+    const rule: Rule = { ...threeForTwo, target: { tags: ['drinks'] } };
+    // Two coffees are not a group of three, whatever else is in the cart.
+    const short = price([coffee, cake], [rule], { at });
+    assert.deepEqual(short.rules, [{ ruleId: 'mix', status: 'noEffect', amount: 0 }]);
+    assert.equal(short.discountTotal, 0);
+
+    const full = price([coffee, cake, tea], [rule], { at });
+    assert.deepEqual(full.lines.map((l) => l.discount), [0, 0, 300]);
+    assertAddsUp(full);
+  });
+
+  test('compares what a unit costs after earlier rules', () => {
+    // Half off cake makes a cake (2.10) the cheapest unit.
+    const half: Rule = {
+      id: 'half',
+      kind: 'percentOff',
+      rate: 5000,
+      target: { skus: ['cake'] },
+      priority: 1,
+    };
+    const quote = price([coffee, cake], [threeForTwo, half], { at });
+    assert.deepEqual(quote.lines[1]?.adjustments, [
+      { ruleId: 'half', amount: 210 },
+      { ruleId: 'mix', amount: 210 },
+    ]);
+    assert.equal(quote.lines[0]?.discount, 0);
+    assertAddsUp(quote);
+  });
+
+  test('a free unit costs the line divided by its quantity', () => {
+    // 3 x 3.33 = 9.99; one unit free is 3.33.
+    const odd: CartLine = { sku: 'odd', unitPrice: 333, quantity: 3 };
+    const quote = price([odd], [threeForTwo], { at });
+    assert.equal(quote.lines[0]?.discount, 333);
+    assertAddsUp(quote);
+  });
+
+  test('a line closed by an exclusive rule is left out of the count', () => {
+    const only: Rule = {
+      id: 'only',
+      kind: 'percentOff',
+      rate: 1000,
+      target: { skus: ['coffee'] },
+      exclusive: true,
+      priority: 1,
+    };
+    // Without the two coffees there are two units left: no group.
+    const quote = price([coffee, cake, tea], [only, threeForTwo], { at });
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'only', status: 'applied', amount: 70 },
+      { ruleId: 'mix', status: 'blocked', amount: 0 },
+    ]);
+    assertAddsUp(quote);
+  });
+
+  test('needs a group of at least two and fewer free units than the group', () => {
+    const bad: Rule[] = [
+      { id: 'r', kind: 'cheapestFree', groupSize: 1, free: 1 },
+      { id: 'r', kind: 'cheapestFree', groupSize: 3, free: 0 },
+      { id: 'r', kind: 'cheapestFree', groupSize: 3, free: 3 },
+      { id: 'r', kind: 'cheapestFree', groupSize: 2.5, free: 1 },
+    ];
+    for (const rule of bad) {
+      assert.throws(() => price([coffee], [rule], { at }), PricingError);
+    }
+  });
+});
+
 describe('validity', () => {
   const rule: Rule = {
     id: 'june',
