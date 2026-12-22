@@ -33,6 +33,13 @@ interface RuleBase {
   /** ISO 8601 instant at which the rule ends (exclusive). */
   validUntil?: string;
   target?: Target;
+  /**
+   * The most this rule takes off one cart, at least 1 ("20 % off, at most
+   * 50.00" is rate 2000 and maxDiscount 5000). When the rule would take off
+   * more, the cap is spread over the lines in proportion to what the rule
+   * would have taken off each of them.
+   */
+  maxDiscount?: Minor;
 }
 
 /** A share off the line: 1000 basis points are 10 % off. */
