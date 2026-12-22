@@ -55,6 +55,11 @@
             },
             "additionalProperties": false
           },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "rate": {
             "type": "integer",
             "minimum": 0,
@@ -117,6 +122,11 @@
             },
             "additionalProperties": false
           },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "amount": {
             "type": "integer",
             "minimum": 0,
@@ -178,6 +188,11 @@
               }
             },
             "additionalProperties": false
+          },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "tiers": {
             "type": "array",
@@ -260,6 +275,11 @@
             },
             "additionalProperties": false
           },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "buy": {
             "type": "integer",
             "minimum": 1,
@@ -327,6 +347,11 @@
               }
             },
             "additionalProperties": false
+          },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "groupSize": {
             "type": "integer",
@@ -396,6 +421,11 @@
             },
             "additionalProperties": false
           },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "size": {
             "type": "integer",
             "minimum": 2,
@@ -463,6 +493,11 @@
               }
             },
             "additionalProperties": false
+          },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "slots": {
             "type": "array",
@@ -574,6 +609,11 @@
               }
             },
             "additionalProperties": false
+          },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "buy": {
             "type": "integer",
@@ -688,6 +728,11 @@
             },
             "additionalProperties": false
           },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "minAmount": {
             "type": "integer",
             "minimum": 1,
@@ -801,6 +846,11 @@
             },
             "additionalProperties": false
           },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "rate": {
             "type": "integer",
             "minimum": 0,
@@ -867,6 +917,11 @@
               }
             },
             "additionalProperties": false
+          },
+          "maxDiscount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "amount": {
             "type": "integer",
