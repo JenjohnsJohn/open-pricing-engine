@@ -160,6 +160,7 @@ const common: Record<string, Field> = {
   validFrom: instant,
   validUntil: instant,
   target,
+  maxDiscount: whole(1),
 };
 
 /** What each kind carries on top; `required` lists the fields that must be there. */
