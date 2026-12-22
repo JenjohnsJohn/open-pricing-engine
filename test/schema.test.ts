@@ -87,6 +87,7 @@ const everyKind: Rule[] = [
     validFrom: '2026-01-01T00:00:00Z',
     validUntil: '2027-01-01T00:00:00Z',
     target: { skus: ['coffee'], tags: ['drinks'] },
+    maxDiscount: 5000,
   },
   { id: 'b', kind: 'amountOffUnit', amount: 50 },
   { id: 'c', kind: 'tieredPrice', tiers: [{ minQuantity: 10, unitPrice: 300 }] },
@@ -162,6 +163,10 @@ const mistakes: Record<string, unknown> = {
     { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { tags: ['side'] }] },
   ],
   'no gift': [{ id: 'a', kind: 'giftFromAmount', minAmount: 3000, free: 1 }],
+  'a cap of zero': [{ id: 'a', kind: 'percentOff', rate: 1000, maxDiscount: 0 }],
+  'a cap on a cart rule that is text': [
+    { id: 'a', kind: 'cartAmountOff', amount: 500, maxDiscount: '200' },
+  ],
   'a gift from an amount of zero': [
     { id: 'a', kind: 'giftFromAmount', minAmount: 0, free: 1, gift: { skus: ['mug'] } },
   ],
