@@ -76,6 +76,8 @@ Every rule also takes:
 - `priority` – higher goes first; equal priorities keep the order of the array.
 - `exclusive` – the rule does not combine with others of its level (see below).
 - `validFrom` / `validUntil` – ISO 8601 instants; the start counts, the end does not.
+- `maxDiscount` – the most the rule takes off one cart, in minor units ("20 % off, at most 50.00";
+  see [A cap on a rule](#a-cap-on-a-rule)).
 
 ## Rules from JSON
 
@@ -231,6 +233,26 @@ and `giftFromAmount` this is about the gift lines: an exclusive rule on the boug
 stop the gift, since the gift rule takes nothing off them. For `bundleSlots` it is about the lines
 that fill a slot: a line an exclusive rule closed cannot go into a set.
 
+### A cap on a rule
+
+`maxDiscount` limits what one rule takes off one cart:
+
+```ts
+{ id: 'welcome', kind: 'percentOff', rate: 2000, maxDiscount: 5000 } // 20 % off, at most 50.00
+```
+
+Below the cap the rule works as without it. Above it, a line rule splits the cap over the lines
+by what it would have taken off each of them – the same largest-remainder split the cart
+discounts use – so no line gets more off than without the cap, and the parts add up to the cap to
+the cent. A laptop at 900.00 and a phone at 300.00 with the rule above would get 180.00 and 60.00
+off; with the cap they get 37.50 and 12.50. The outcome stays `applied` and its `amount` is what
+was taken off, so a capped rule shows as an amount equal to its `maxDiscount`.
+
+The cap works on every kind: on `giftWith` it limits what a gift may be worth, on `bundleSlots`
+how much a cart can save through sets, on a cart rule it is one more upper limit next to `amount`
+or `rate`. It says nothing about when a rule applies – `minAmount`, dates and `exclusive` work as
+before, and the rules after a capped one work on what it left.
+
 ## Options
 
 ```ts
@@ -308,6 +330,9 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
   when the side slot comes first. Trying every way to spread such lines over the slots could find
   one more set now and then, but nobody could predict the quote from the rule. To let a line fill
   either slot, decide its slot before pricing and tag it accordingly.
+- **A cap is per rule and per cart, never per line or unit.** "At most 50.00 off" is a promise
+  about the order, so `maxDiscount` counts everything the rule takes off in one call of `price`.
+  A limit per unit is already there: `amountOffUnit` and `tieredPrice` say what one unit gets.
 - **No currency field.** The engine never converts or formats; it works in the minor units of
   whatever one currency the cart is in.
 - **An unknown field is an error.** A mistyped `minAmount` would otherwise be dropped silently
@@ -320,6 +345,8 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
   their smallest unit.
 - No customer-specific rules, usage limits per customer or coupon codes: decide which rules are
   on offer before calling `price`, and pass only those.
+- `maxDiscount` is a limit for one rule in one cart. A limit over several rules together ("no
+  more than 30 % off in total") or over several orders of a customer is not covered.
 - `giftFromAmount` compares amounts as the cart is priced: net amounts when prices are net,
   gross amounts with `taxMode: 'inclusive'`. It does not convert between the two.
 - `bundleSlots` takes one unit per slot. A set with two units of one kind ("a main and two

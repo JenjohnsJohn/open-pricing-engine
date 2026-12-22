@@ -1041,3 +1041,172 @@ describe('invalid input', () => {
     ]);
   });
 });
+
+describe('maxDiscount', () => {
+  const laptop: CartLine = { sku: 'laptop', unitPrice: 90_000, quantity: 1, tags: ['tech'] };
+  const phone: CartLine = { sku: 'phone', unitPrice: 30_000, quantity: 1, tags: ['tech'] };
+
+  test('a rule below its cap is not changed', () => {
+    const rules: Rule[] = [{ id: 'r', kind: 'percentOff', rate: 1000, maxDiscount: 70 }];
+    const quote = price([coffee], rules, { at });
+    assert.deepEqual(quote.lines[0]?.adjustments, [{ ruleId: 'r', amount: 70 }]);
+    assertAddsUp(quote);
+  });
+
+  test('20 % off, at most 50.00: one line gets the cap', () => {
+    const rules: Rule[] = [{ id: 'r', kind: 'percentOff', rate: 2000, maxDiscount: 5000 }];
+    const quote = price([laptop], rules, { at });
+    assert.deepEqual(quote.lines[0]?.adjustments, [{ ruleId: 'r', amount: 5000 }]);
+    assert.deepEqual(quote.rules, [{ ruleId: 'r', status: 'applied', amount: 5000 }]);
+    assert.equal(quote.total, 85_000);
+    assertAddsUp(quote);
+  });
+
+  test('the cap is for the cart, split by what each line would have got', () => {
+    const rules: Rule[] = [{ id: 'r', kind: 'percentOff', rate: 2000, maxDiscount: 6000 }];
+    const quote = price([laptop, phone, cake], rules, { at });
+    // Without the cap: 18000, 6000 and 84. Of 6000 that is 4484.30, 1494.77 and 20.93;
+    // rounded down they leave two cents, for the two lines that lost the largest fraction.
+    assert.deepEqual(
+      quote.lines.map((l) => l.discount),
+      [4484, 1495, 21],
+    );
+    assert.equal(quote.discountTotal, 6000);
+    assertAddsUp(quote);
+  });
+
+  test('the parts of a split cap add up to the cap, cent for cent', () => {
+    const thirds: CartLine[] = ['a', 'b', 'c'].map((sku) => ({ sku, unitPrice: 1000, quantity: 1 }));
+    const rules: Rule[] = [{ id: 'r', kind: 'percentOff', rate: 5000, maxDiscount: 100 }];
+    const quote = price(thirds, rules, { at });
+    assert.deepEqual(
+      quote.lines.map((l) => l.discount),
+      [34, 33, 33],
+    );
+    assertAddsUp(quote);
+  });
+
+  test('a line the rule does not lower gets no part of the cap', () => {
+    const rules: Rule[] = [
+      {
+        id: 'volume',
+        kind: 'tieredPrice',
+        tiers: [{ minQuantity: 2, unitPrice: 300 }],
+        maxDiscount: 60,
+      },
+    ];
+    const quote = price([coffee, cake], rules, { at });
+    assert.deepEqual(quote.lines[0]?.adjustments, [{ ruleId: 'volume', amount: 60 }]);
+    assert.deepEqual(quote.lines[1]?.adjustments, []);
+    assertAddsUp(quote);
+  });
+
+  test('the next rule works on what the capped rule left', () => {
+    const rules: Rule[] = [
+      { id: 'capped', kind: 'percentOff', rate: 5000, maxDiscount: 10_000 },
+      { id: 'after', kind: 'percentOff', rate: 1000 },
+    ];
+    const quote = price([laptop], rules, { at });
+    assert.deepEqual(quote.lines[0]?.adjustments, [
+      { ruleId: 'capped', amount: 10_000 },
+      { ruleId: 'after', amount: 8000 },
+    ]);
+    assertAddsUp(quote);
+  });
+
+  test('a capped exclusive rule still closes the lines it changed', () => {
+    const rules: Rule[] = [
+      { id: 'capped', kind: 'percentOff', rate: 5000, maxDiscount: 100, exclusive: true },
+      { id: 'after', kind: 'percentOff', rate: 1000 },
+    ];
+    const quote = price([laptop], rules, { at });
+    assert.equal(quote.lines[0]?.discount, 100);
+    assert.equal(quote.rules[1]?.status, 'blocked');
+    assertAddsUp(quote);
+  });
+
+  test('free units: the cap limits what a gift is worth', () => {
+    const mug: CartLine = { sku: 'mug', unitPrice: 900, quantity: 1 };
+    const rules: Rule[] = [
+      {
+        id: 'mug',
+        kind: 'giftWith',
+        buy: 2,
+        free: 1,
+        target: { skus: ['coffee'] },
+        gift: { skus: ['mug'] },
+        maxDiscount: 500,
+      },
+    ];
+    const quote = price([coffee, mug], rules, { at });
+    assert.deepEqual(quote.lines[1]?.adjustments, [{ ruleId: 'mug', amount: 500 }]);
+    assertAddsUp(quote);
+  });
+
+  test('a set with slots: the cap is split over the lines in sets', () => {
+    const burger: CartLine = { sku: 'burger', unitPrice: 900, quantity: 1, tags: ['main'] };
+    const fries: CartLine = { sku: 'fries', unitPrice: 300, quantity: 1, tags: ['side'] };
+    const rules: Rule[] = [
+      {
+        id: 'menu',
+        kind: 'bundleSlots',
+        slots: [{ tags: ['main'] }, { tags: ['side'] }],
+        price: 800,
+        maxDiscount: 200,
+      },
+    ];
+    const quote = price([burger, fries], rules, { at });
+    // Without the cap the set takes 400 off: 300 and 100.
+    assert.deepEqual(
+      quote.lines.map((l) => l.discount),
+      [150, 50],
+    );
+    assertAddsUp(quote);
+  });
+
+  test('cartPercentOff: 10 % off the cart, at most 5.00', () => {
+    const rules: Rule[] = [{ id: 'r', kind: 'cartPercentOff', rate: 1000, maxDiscount: 500 }];
+    const quote = price([laptop, phone], rules, { at });
+    assert.deepEqual(quote.rules, [{ ruleId: 'r', status: 'applied', amount: 500 }]);
+    assert.deepEqual(
+      quote.lines.map((l) => l.discount),
+      [375, 125],
+    );
+    assertAddsUp(quote);
+  });
+
+  test('cartAmountOff: the smaller of amount and cap counts', () => {
+    const rules: Rule[] = [{ id: 'r', kind: 'cartAmountOff', amount: 500, maxDiscount: 200 }];
+    const quote = price([coffee, cake], rules, { at });
+    assert.equal(quote.discountTotal, 200);
+    assertAddsUp(quote);
+  });
+
+  test('the cap does not change when a minimum is reached', () => {
+    const rules: Rule[] = [
+      { id: 'r', kind: 'cartPercentOff', rate: 1000, minAmount: 2000, maxDiscount: 50 },
+    ];
+    assert.equal(price([coffee, cake], rules, { at }).rules[0]?.status, 'belowMinimum');
+  });
+
+  test('tax is worked out of the capped amount', () => {
+    const rules: Rule[] = [{ id: 'r', kind: 'percentOff', rate: 2000, maxDiscount: 5000 }];
+    const quote = price([{ ...laptop, taxRate: 1900 }], rules, { at });
+    assert.equal(quote.netTotal, 85_000);
+    assert.equal(quote.taxTotal, 16_150);
+    assertAddsUp(quote);
+  });
+
+  test('a cap of zero, a fraction or a negative cap is an error', () => {
+    for (const maxDiscount of [0, 1.5, -100]) {
+      const rules: Rule[] = [{ id: 'r', kind: 'percentOff', rate: 1000, maxDiscount }];
+      assert.throws(() => price([coffee], rules, { at }), PricingError);
+    }
+  });
+
+  test('amounts too large to split exactly are an error, not a wrong split', () => {
+    const big: CartLine[] = ['a', 'b'].map((sku) => ({ sku, unitPrice: 4e9, quantity: 1 }));
+    const rules: Rule[] = [{ id: 'r', kind: 'percentOff', rate: 5000, maxDiscount: 3e9 }];
+    assert.throws(() => price(big, rules, { at }), /rule r: amount is too large/);
+  });
+});

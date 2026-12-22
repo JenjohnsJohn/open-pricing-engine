@@ -24,6 +24,7 @@ describe('validateRules', () => {
         validFrom: '2026-01-01T00:00:00Z',
         validUntil: '2027-01-01T00:00:00Z',
         target: { skus: ['coffee'], tags: ['drinks'] },
+        maxDiscount: 5000,
       },
       { id: 'b', kind: 'amountOffUnit', amount: 50 },
       { id: 'c', kind: 'tieredPrice', tiers: [{ minQuantity: 10, unitPrice: 300 }] },
@@ -245,6 +246,25 @@ describe('validateRules', () => {
       paths([{ id: 'a', kind: 'giftFromAmount', minAmount: 3000, buy: 2, free: 1, gift: mug }]),
       ['rules[0].buy'],
     );
+  });
+
+  test('maxDiscount: a whole number of at least 1, on every kind', () => {
+    const capped = (maxDiscount: unknown): unknown[] => [
+      { id: 'a', kind: 'percentOff', rate: 2000, maxDiscount },
+      { id: 'b', kind: 'cartAmountOff', amount: 500, maxDiscount },
+      { id: 'c', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'] }, maxDiscount },
+    ];
+    const all = ['rules[0].maxDiscount', 'rules[1].maxDiscount', 'rules[2].maxDiscount'];
+    assert.deepEqual(paths(capped(5000)), []);
+    assert.deepEqual(paths(capped(1)), []);
+    for (const wrong of [0, -1, 2.5, '5000', null]) assert.deepEqual(paths(capped(wrong)), all);
+    assert.deepEqual(validateRules([{ id: 'a', kind: 'percentOff', rate: 2000, maxDiscount: 0 }]), [
+      { path: 'rules[0].maxDiscount', message: 'must be a whole number of at least 1' },
+    ]);
+    // The mistyped name is reported, not dropped: without the cap the offer has no limit.
+    assert.deepEqual(paths([{ id: 'a', kind: 'percentOff', rate: 2000, maxDiscout: 5000 }]), [
+      'rules[0].maxDiscout',
+    ]);
   });
 
   test('all problems of a list come back together, in order', () => {

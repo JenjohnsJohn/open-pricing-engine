@@ -107,9 +107,13 @@ export function price(
               : rule.kind === 'giftFromAmount'
                 ? freeUnits(open, rule.free)
                 : open.map((w) => lineDiscount(rule, w));
+    const offs = capped(
+      rule,
+      open.map((w, i) => Math.max(0, Math.min(discounts[i] ?? 0, w.amount))),
+    );
     open.forEach((w, i) => {
-      const off = Math.min(discounts[i] ?? 0, w.amount);
-      if (off <= 0) return;
+      const off = offs[i] ?? 0;
+      if (off === 0) return;
       w.amount -= off;
       w.adjustments.push({ ruleId: rule.id, amount: off });
       w.closed = rule.exclusive === true;
@@ -135,8 +139,10 @@ export function price(
       record(rule, 'belowMinimum');
       continue;
     }
-    const off =
-      rule.kind === 'cartPercentOff' ? percentOf(base, rule.rate) : Math.min(rule.amount, base);
+    const off = Math.min(
+      rule.kind === 'cartPercentOff' ? percentOf(base, rule.rate) : Math.min(rule.amount, base),
+      rule.maxDiscount ?? base,
+    );
     if (off <= 0) {
       record(rule, 'noEffect');
       continue;
@@ -197,6 +203,24 @@ export function price(
     total: sum((l) => l.gross),
     taxes: [...byRate.values()].sort((a, b) => a.rate - b.rate),
   };
+}
+
+/**
+ * What a line rule takes off each line once its `maxDiscount` is respected.
+ *
+ * Below the cap nothing changes. Above it, the cap is split over the lines
+ * by what the rule would have taken off each of them, so a line never gets
+ * more off than without the cap and the parts add up to the cap exactly.
+ */
+function capped(rule: LineRule, offs: Minor[]): Minor[] {
+  const cap = rule.maxDiscount;
+  if (cap === undefined) return offs;
+  const total = offs.reduce((sum, off) => sum + off, 0);
+  if (total <= cap) return offs;
+  if (!Number.isSafeInteger(total * cap)) {
+    throw new PricingError(`rule ${rule.id}: amount is too large to calculate exactly`);
+  }
+  return allocate(cap, offs);
 }
 
 type TaxMode = NonNullable<PriceOptions['taxMode']>;
@@ -526,6 +550,7 @@ function checkRules(rules: readonly Rule[]): void {
         throw new PricingError(`${name}: ${key} is not a date: ${value}`);
       }
     }
+    if (rule.maxDiscount !== undefined) assertWhole(rule.maxDiscount, `${name}: maxDiscount`, 1);
     switch (rule.kind) {
       case 'percentOff':
       case 'cartPercentOff':

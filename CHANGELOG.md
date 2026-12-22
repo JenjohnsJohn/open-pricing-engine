@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 – 2026-12-22
+
+- `maxDiscount` on every rule: the most the rule takes off one cart ("20 % off, at most 50.00").
+  When a line rule would take off more, the cap is split over the lines by what the rule would
+  have taken off each of them, and the parts add up to the cap exactly. On a cart rule it is an
+  upper limit next to `amount` or `rate`. The outcome stays `applied` with the capped amount.
+- `validateRules` and the JSON Schema know the field: a whole number of at least 1.
+
 ## 0.9.0 – 2026-12-21
 
 - `bundleSlots`: a set with slots for a fixed price. One unit from every slot costs `price`
