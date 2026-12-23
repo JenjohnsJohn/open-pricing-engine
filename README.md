@@ -3,7 +3,8 @@
 [![CI](https://github.com/JenjohnsJohn/open-pricing-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/JenjohnsJohn/open-pricing-engine/actions/workflows/ci.yml)
 
 Prices a cart from declarative rules – discounts, quantity tiers, "3 for 2", cart offers and tax –
-and says for every cent which rule it came from. TypeScript, no runtime dependencies, no state.
+and says for every cent which rule it came from. Refunds of returned units are worked out from the
+same quote. TypeScript, no runtime dependencies, no state.
 
 > Status: not published to npm. The rule format may still change.
 
@@ -370,6 +371,77 @@ show what they save.
 Invalid input (fractions of a cent, a quantity below one, a rate above 100 %, a date that does not
 parse, the same rule id twice) throws a `PricingError` instead of producing a quote.
 
+A quote is plain data. Stored with the order, it is all that [`refund`](#refunds) needs later.
+
+## Refunds
+
+`refund` says what a customer gets back for returned units of a priced cart:
+
+```ts
+import { price, refund, type Rule } from 'open-pricing-engine';
+
+const rules: Rule[] = [
+  { id: '3-for-2', kind: 'buyXGetY', buy: 2, free: 1, target: { skus: ['espresso'] } },
+  { id: 'over-20', kind: 'cartAmountOff', amount: 200, minAmount: 2000 },
+];
+const quote = price(
+  [
+    { sku: 'espresso', unitPrice: 280, quantity: 3, taxRate: 1900 },
+    { sku: 'beans-250g', unitPrice: 1190, quantity: 2, taxRate: 700 },
+  ],
+  rules,
+  { taxMode: 'inclusive' },
+);                             // total 2740
+
+const back = refund(quote, [
+  { line: 0, quantity: 1 },    // one espresso
+  { line: 1, quantity: 1 },    // one bag of beans
+]);
+
+back.total;   // 1284
+back.lines;   // [{ line: 0, sku: 'espresso', quantity: 1, taxRate: 1900,
+              //    net: 146, tax: 28, gross: 174 },
+              //  { line: 1, sku: 'beans-250g', quantity: 1, taxRate: 700,
+              //    net: 1037, tax: 73, gross: 1110 }]
+back.taxes;   // [{ rate: 700, net: 1037, tax: 73 }, { rate: 1900, net: 146, tax: 28 }]
+```
+
+A unit comes back at what it cost in the quote: the net and the tax of its line, after every rule,
+divided evenly over the units of the line. The three espressi cost 5.22 together, so one of them
+is 1.74 – not the 2.80 of the menu, and not nothing because one of the three was free. `line` is
+the position in `quote.lines`, since a sku can be on two lines.
+
+Amounts that do not divide evenly are the reason for `returnedBefore`. When units of a line were
+refunded earlier, say how many:
+
+```ts
+refund(quote, [{ line: 0, quantity: 1 }]).lines[0];                    // net 146, tax 28
+refund(quote, [{ line: 0, quantity: 1, returnedBefore: 1 }]).lines[0]; // net 147, tax 27
+refund(quote, [{ line: 0, quantity: 1, returnedBefore: 2 }]).lines[0]; // net 146, tax 28
+```
+
+The three add up to the line's net of 4.39 and its tax of 0.83. Without `returnedBefore` every
+call would start at the first unit, and three returns of one unit would give back 4.38 net. With
+it, the refunds of a line add up to exactly what the line cost, however the returns are split,
+and returning everything gives back `quote.total`. The tests check that for both tax modes and
+both ways of rounding tax.
+
+`refund` reads the quote and nothing else, so keep the quote with the order – the rules of that
+day may be gone when the parcel comes back. More units than a line has, a line twice in one call
+or a position the quote does not have throw a `PricingError`.
+
+What it does not do is take an offer back. The customer above who returns one espresso keeps two,
+and two cost 5.60 on the menu; a shop that wants the "3 for 2" undone prices the cart that is kept
+and refunds the difference of the two totals:
+
+```ts
+const kept = price(keptLines, rules, { at: orderedAt, taxMode: 'inclusive' });
+const back = quote.total - kept.total;   // 0 here: two espressi and the beans cost 27.40 as well
+```
+
+Which of the two is right is a question for the shop's terms, not for the engine (see
+[Decisions](#decisions)).
+
 ## Decisions
 
 - **Tax is rounded per line unless asked otherwise.** Per line is the default because a line's
@@ -394,6 +466,11 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
 - **A cap is per rule and per cart, never per line or unit.** "At most 50.00 off" is a promise
   about the order, so `maxDiscount` counts everything the rule takes off in one call of `price`.
   A limit per unit is already there: `amountOffUnit` and `tieredPrice` say what one unit gets.
+- **A refund is a share of what was paid.** `refund` gives a returned unit its even share of the
+  line, offers included, and does not ask whether the cart that is kept would still have earned
+  them. That answer never needs the rules again, never turns negative and adds up to the total.
+  Undoing an offer is a second pricing of the kept cart, which `price` already does; the engine
+  does not pick between the two.
 - **No currency field.** The engine never converts or formats; it works in the minor units of
   whatever one currency the cart is in.
 - **An unknown field is an error.** A mistyped `minAmount` would otherwise be dropped silently
@@ -413,6 +490,8 @@ parse, the same rule id twice) throws a `PricingError` instead of producing a qu
 - `bundleSlots` takes one unit per slot. A set with two units of one kind ("a main and two
   sides") is not covered: two slots with the same target do not do it, since every matching line
   fills the first of them.
+- `refund` knows the units of a line as equal: it cannot say which of three espressi was the free
+  one. It also does not remember earlier refunds; `returnedBefore` comes from the order.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
