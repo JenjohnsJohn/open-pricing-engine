@@ -30,6 +30,9 @@ of the file you edit (two spaces, single quotes, 100 columns).
   quote: adjustments sum to the line's discount, net plus tax is gross, the rule outcomes sum to
   the discount total. Call it in new engine tests.
 - **No state and no clock.** `price` is a function of its arguments. Tests pass `options.at`.
+- **Refunds that add up.** `refund` reads a quote and nothing else. Whatever changes a quote line
+  has to leave this true: the refunds of all units of a line are the line's net and tax
+  (`test/refund.test.ts`).
 - **A CHANGELOG entry** for anything a user of the package can see.
 
 ## Adding a rule kind
