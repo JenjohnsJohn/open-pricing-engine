@@ -16,6 +16,7 @@ import type {
   GiftFromAmountRule,
   GiftWithRule,
   LineRule,
+  NextStep,
   PriceOptions,
   Quote,
   QuoteLine,
@@ -131,7 +132,10 @@ export function price(
       w.closed = rule.exclusive === true;
       taken += off;
     });
-    record(rule, taken > 0 ? 'applied' : blocked ? 'blocked' : 'noEffect', taken);
+    const status = taken > 0 ? 'applied' : blocked ? 'blocked' : 'noEffect';
+    const next = status === 'blocked' ? undefined : nextStep(rule, working, open);
+    if (next === undefined) record(rule, status, taken);
+    else outcomes.push({ ruleId: rule.id, status, amount: taken, next });
   }
 
   let cartChanged = false;
@@ -313,6 +317,66 @@ function spentTowards(rule: GiftFromAmountRule, all: readonly WorkingLine[]): Mi
     throw new PricingError(`rule ${rule.id}: amount is too large to calculate exactly`);
   }
   return spent;
+}
+
+/**
+ * How many more units bring a counting rule to its next step, or `undefined`
+ * for a rule that does not count units or has no further step.
+ *
+ * `cheapestFree`, `bundlePrice` and `giftWith` count their lines together, so
+ * a unit on any of them moves the count. `buyXGetY` and `tieredPrice` count
+ * every line on its own; the answer is the line with the shortest way, the
+ * first in cart order when two are equally near.
+ */
+function nextStep(
+  rule: LineRule,
+  all: readonly WorkingLine[],
+  open: readonly WorkingLine[],
+): NextStep | undefined {
+  const together = (lines: readonly WorkingLine[], step: number): NextStep => {
+    const units = lines.reduce((sum, w) => sum + w.line.quantity, 0);
+    return { units: step - (units % step) };
+  };
+  const nearest = (toNext: (quantity: number) => number | undefined): NextStep | undefined => {
+    let best: NextStep | undefined;
+    for (const w of open) {
+      const units = toNext(w.line.quantity);
+      if (units !== undefined && (best === undefined || units < best.units)) {
+        best = { units, sku: w.line.sku };
+      }
+    }
+    return best;
+  };
+  switch (rule.kind) {
+    case 'cheapestFree':
+      return together(open, rule.groupSize);
+    case 'bundlePrice':
+      return together(open, rule.size);
+    case 'giftWith': {
+      // A gift that is earned and not in the cart: what is missing is the
+      // gift, and more bought units would not change that.
+      const bought = earning(rule, all).reduce((sum, w) => sum + w.line.quantity, 0);
+      const gifts = open.reduce((sum, w) => sum + w.line.quantity, 0);
+      if (Math.floor(bought / rule.buy) * rule.free > gifts) return undefined;
+      return { units: rule.buy - (bought % rule.buy) };
+    }
+    case 'buyXGetY': {
+      const group = rule.buy + rule.free;
+      return nearest((quantity) => group - (quantity % group));
+    }
+    case 'tieredPrice':
+      return nearest((quantity) => {
+        let from: number | undefined;
+        for (const tier of rule.tiers) {
+          if (tier.minQuantity > quantity && (from === undefined || tier.minQuantity < from)) {
+            from = tier.minQuantity;
+          }
+        }
+        return from === undefined ? undefined : from - quantity;
+      });
+    default:
+      return undefined;
+  }
 }
 
 type GiftRule = GiftWithRule | GiftFromAmountRule;

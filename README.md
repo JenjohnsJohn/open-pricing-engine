@@ -292,7 +292,8 @@ interface Quote {
   lines: QuoteLine[];      // sku, quantity, unitPrice, listAmount, adjustments, discount,
                            // taxRate, net, tax, gross
   rules: RuleOutcome[];    // one per rule: applied | notValidNow | noEffect | belowMinimum | blocked
-                           // with its amount; below a minimum also `missing`
+                           // with its amount; below a minimum also `missing`,
+                           // for a rule that counts units also `next`
   listTotal: number;
   discountTotal: number;
   netTotal: number;
@@ -326,6 +327,45 @@ rule ran. So it comes after the rules before it – with 10 % off the beans, the
 21.42 and 8.58 are missing. For the same reason it is not a promise about a certain item: a
 product at 6.20 that another rule lowers leaves the cart short again. To know whether an item
 closes the gap, price the cart with it.
+
+The rules that count units say how many more bring their next step:
+
+```ts
+const rules: Rule[] = [
+  { id: '3for2', kind: 'buyXGetY', buy: 2, free: 1 },
+  { id: 'mix', kind: 'cheapestFree', groupSize: 4, free: 1, target: { tags: ['drinks'] } },
+];
+const quote = price(
+  [
+    { sku: 'coffee', unitPrice: 350, quantity: 2, tags: ['drinks'] },
+    { sku: 'tea', unitPrice: 300, quantity: 1, tags: ['drinks'] },
+  ],
+  rules,
+);
+
+quote.rules;
+// [{ ruleId: '3for2', status: 'noEffect', amount: 0, next: { units: 1, sku: 'coffee' } },
+//  { ruleId: 'mix', status: 'noEffect', amount: 0, next: { units: 1 } }]
+```
+
+"One more coffee and one is free", "one more drink and the cheapest is free". The step is the
+next tier of `tieredPrice`, the next free units of `buyXGetY` and `cheapestFree`, the next group of
+`bundlePrice` and the next gift of `giftWith`. An outcome has `next` when the rule ran (`applied`
+or `noEffect`), so a rule that already gave something points at its following step.
+
+- `tieredPrice` and `buyXGetY` count every line on its own. `next` is the line with the shortest
+  way and names it in `sku`; of two lines equally near, the first of the cart. A line on the last
+  tier has no next step.
+- `cheapestFree`, `bundlePrice` and `giftWith` count their lines together, so there is no `sku`: a
+  unit on any line the rule counts moves it. For `giftWith` those are the bought lines.
+- A `giftWith` rule whose earned gifts are not all in the cart has no `next`. What is missing
+  there is the gift, and "buy two more" would be the wrong thing to say.
+- Lines an exclusive rule closed are not counted, as the rule does not count them either.
+- `bundleSlots` has no `next`: what a set is short of is a slot, not a number of units.
+
+Like `missing`, it is a count and not a promise. A tier or a group applies only while it makes
+the line cheaper, and a `maxDiscount` may be used up. Price the cart with the units added to
+show what they save.
 
 Invalid input (fractions of a cent, a quantity below one, a rate above 100 %, a date that does not
 parse, the same rule id twice) throws a `PricingError` instead of producing a quote.

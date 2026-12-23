@@ -155,7 +155,9 @@ describe('cheapest free', () => {
     // 2 coffee at 3.50 and 1 cake at 4.20: three units, the cheapest one is a coffee.
     const quote = price([coffee, cake], [threeForTwo], { at });
     assert.deepEqual(quote.lines.map((l) => l.discount), [350, 0]);
-    assert.deepEqual(quote.rules, [{ ruleId: 'mix', status: 'applied', amount: 350 }]);
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'mix', status: 'applied', amount: 350, next: { units: 3 } },
+    ]);
     assert.equal(quote.total, 770);
     assertAddsUp(quote);
   });
@@ -188,7 +190,9 @@ describe('cheapest free', () => {
     const rule: Rule = { ...threeForTwo, target: { tags: ['drinks'] } };
     // Two coffees are not a group of three, whatever else is in the cart.
     const short = price([coffee, cake], [rule], { at });
-    assert.deepEqual(short.rules, [{ ruleId: 'mix', status: 'noEffect', amount: 0 }]);
+    assert.deepEqual(short.rules, [
+      { ruleId: 'mix', status: 'noEffect', amount: 0, next: { units: 1 } },
+    ]);
     assert.equal(short.discountTotal, 0);
 
     const full = price([coffee, cake, tea], [rule], { at });
@@ -261,7 +265,9 @@ describe('bundle price', () => {
     // 2 coffee at 3.50 and 1 cake at 4.20 are 11.20; as a group they cost 10.00.
     const quote = price([coffee, cake], [anyThree], { at });
     assert.deepEqual(quote.lines.map((l) => l.discount), [75, 45]);
-    assert.deepEqual(quote.rules, [{ ruleId: 'deal', status: 'applied', amount: 120 }]);
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'deal', status: 'applied', amount: 120, next: { units: 3 } },
+    ]);
     assert.equal(quote.total, 1000);
     assertAddsUp(quote);
   });
@@ -291,9 +297,13 @@ describe('bundle price', () => {
 
   test('does nothing below a full group or when the units already cost less', () => {
     const tooFew = price([coffee], [anyThree], { at });
-    assert.deepEqual(tooFew.rules, [{ ruleId: 'deal', status: 'noEffect', amount: 0 }]);
+    assert.deepEqual(tooFew.rules, [
+      { ruleId: 'deal', status: 'noEffect', amount: 0, next: { units: 1 } },
+    ]);
     const cheaper = price([{ ...tea, quantity: 3 }], [anyThree], { at });
-    assert.deepEqual(cheaper.rules, [{ ruleId: 'deal', status: 'noEffect', amount: 0 }]);
+    assert.deepEqual(cheaper.rules, [
+      { ruleId: 'deal', status: 'noEffect', amount: 0, next: { units: 3 } },
+    ]);
     assert.equal(cheaper.total, 900);
   });
 
@@ -505,14 +515,18 @@ describe('gift with a purchase', () => {
     const quote = price([beans, mug], [mugWithBeans], { at });
     assert.deepEqual(quote.lines.map((l) => l.discount), [0, 900]);
     assert.deepEqual(quote.lines[1]?.adjustments, [{ ruleId: 'mug', amount: 900 }]);
-    assert.deepEqual(quote.rules, [{ ruleId: 'mug', status: 'applied', amount: 900 }]);
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'mug', status: 'applied', amount: 900, next: { units: 2 } },
+    ]);
     assert.equal(quote.total, 2380);
     assertAddsUp(quote);
   });
 
   test('does nothing while too few units are bought', () => {
     const quote = price([{ ...beans, quantity: 1 }, mug], [mugWithBeans], { at });
-    assert.deepEqual(quote.rules, [{ ruleId: 'mug', status: 'noEffect', amount: 0 }]);
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'mug', status: 'noEffect', amount: 0, next: { units: 1 } },
+    ]);
     assert.equal(quote.total, 2090);
   });
 
@@ -555,7 +569,9 @@ describe('gift with a purchase', () => {
     // No target: everything counts, except the mugs themselves.
     const rule: Rule = { id: 'mug', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'] } };
     const mugsOnly = price([{ ...mug, quantity: 3 }], [rule], { at });
-    assert.deepEqual(mugsOnly.rules, [{ ruleId: 'mug', status: 'noEffect', amount: 0 }]);
+    assert.deepEqual(mugsOnly.rules, [
+      { ruleId: 'mug', status: 'noEffect', amount: 0, next: { units: 2 } },
+    ]);
     const withCoffee = price([coffee, { ...mug, quantity: 3 }], [rule], { at });
     assert.equal(withCoffee.lines[1]?.discount, 900);
     assertAddsUp(withCoffee);
@@ -590,7 +606,7 @@ describe('gift with a purchase', () => {
     const quote = price([beans, mug], [only, mugWithBeans], { at });
     assert.deepEqual(quote.rules, [
       { ruleId: 'only', status: 'applied', amount: 238 },
-      { ruleId: 'mug', status: 'applied', amount: 900 },
+      { ruleId: 'mug', status: 'applied', amount: 900, next: { units: 2 } },
     ]);
     assertAddsUp(quote);
   });
@@ -1311,5 +1327,161 @@ describe('what is missing below a minimum', () => {
       'notValidNow',
     ]);
     for (const outcome of quote.rules) assert.equal('missing' in outcome, false, outcome.ruleId);
+  });
+});
+
+describe('units to the next step', () => {
+  const tea: CartLine = { sku: 'tea', unitPrice: 300, quantity: 1, tags: ['drinks'] };
+  const beans: CartLine = { sku: 'beans', unitPrice: 1190, quantity: 2, tags: ['retail'] };
+  const mug: CartLine = { sku: 'mug', unitPrice: 900, quantity: 1, tags: ['gifts'] };
+  const mugWithBeans: Rule = {
+    id: 'mug',
+    kind: 'giftWith',
+    buy: 2,
+    free: 1,
+    target: { skus: ['beans'] },
+    gift: { skus: ['mug'] },
+  };
+  const next = (lines: CartLine[], rules: Rule[], index = 0): unknown =>
+    price(lines, rules, { at }).rules[index]?.next;
+
+  test('a tier names the line that is nearest to its next tier', () => {
+    const volume: Rule = {
+      id: 'volume',
+      kind: 'tieredPrice',
+      tiers: [
+        { minQuantity: 10, unitPrice: 280 },
+        { minQuantity: 5, unitPrice: 300 },
+      ],
+    };
+    // 2 coffees are 3 short of the tier from 5; 1 cake is 4 short.
+    assert.deepEqual(next([cake, coffee], [volume]), { units: 3, sku: 'coffee' });
+    // On the tier from 5 the next one is from 10, in whatever order the tiers are given.
+    assert.deepEqual(next([{ ...coffee, quantity: 7 }], [volume]), { units: 3, sku: 'coffee' });
+    // Equally near: the first line of the cart.
+    assert.deepEqual(next([{ ...cake, quantity: 2 }, coffee], [volume]), { units: 3, sku: 'cake' });
+  });
+
+  test('a line on the last tier has no next step', () => {
+    const volume: Rule = {
+      id: 'volume',
+      kind: 'tieredPrice',
+      tiers: [{ minQuantity: 5, unitPrice: 300 }],
+    };
+    const quote = price([{ ...coffee, quantity: 5 }], [volume], { at });
+    assert.deepEqual(quote.rules, [{ ruleId: 'volume', status: 'applied', amount: 250 }]);
+    // Another line can still be on its way there.
+    assert.deepEqual(next([{ ...coffee, quantity: 5 }, cake], [volume]), { units: 4, sku: 'cake' });
+  });
+
+  test('buy x get y counts every line on its own', () => {
+    const threeForTwo: Rule = { id: '3for2', kind: 'buyXGetY', buy: 2, free: 1 };
+    // 2 coffees need one more; 1 cake needs two more.
+    assert.deepEqual(next([cake, coffee], [threeForTwo]), { units: 1, sku: 'coffee' });
+    // A full group starts the next one.
+    assert.deepEqual(next([{ ...coffee, quantity: 3 }], [threeForTwo]), { units: 3, sku: 'coffee' });
+    assert.deepEqual(next([{ ...coffee, quantity: 4 }], [threeForTwo]), { units: 2, sku: 'coffee' });
+  });
+
+  test('adding the units reaches the step, one unit less does not', () => {
+    const threeForTwo: Rule = { id: '3for2', kind: 'buyXGetY', buy: 2, free: 1 };
+    const mix: Rule = { id: 'mix', kind: 'cheapestFree', groupSize: 4, free: 1 };
+    for (const rule of [threeForTwo, mix]) {
+      for (let quantity = 1; quantity <= 9; quantity++) {
+        const amountAt = (units: number): number =>
+          price([{ ...coffee, quantity: units }], [rule], { at }).discountTotal;
+        const units = price([{ ...coffee, quantity }], [rule], { at }).rules[0]?.next?.units ?? 0;
+        assert.ok(units >= 1, `${rule.id} ${quantity}`);
+        // The free units of a rule only change at a step.
+        const freeAt = (total: number): number => amountAt(total) / coffee.unitPrice;
+        assert.equal(freeAt(quantity + units), freeAt(quantity) + 1, `${rule.id} ${quantity}: reached`);
+        assert.equal(freeAt(quantity + units - 1), freeAt(quantity), `${rule.id} ${quantity}: short`);
+      }
+    }
+  });
+
+  test('rules that count lines together name no line', () => {
+    const mix: Rule = {
+      id: 'mix',
+      kind: 'cheapestFree',
+      groupSize: 3,
+      free: 1,
+      target: { tags: ['drinks'] },
+    };
+    // Coffee and tea are three drinks; the cake does not count.
+    assert.deepEqual(next([coffee, tea, cake], [mix]), { units: 3 });
+    assert.deepEqual(next([coffee, cake], [mix]), { units: 1 });
+    // Nothing of the kind in the cart: a whole group is missing.
+    assert.deepEqual(next([cake], [mix]), { units: 3 });
+    const deal: Rule = { id: 'deal', kind: 'bundlePrice', size: 3, price: 1000 };
+    assert.deepEqual(next([coffee, { ...tea, quantity: 2 }], [deal]), { units: 2 });
+  });
+
+  test('a gift counts the bought units, not the gifts', () => {
+    const cart = [{ ...beans, quantity: 3 }, { ...mug, quantity: 5 }];
+    assert.deepEqual(next(cart, [mugWithBeans]), { units: 1 });
+    // No mug in the cart yet and none earned: one more bag earns the first.
+    assert.deepEqual(next([{ ...beans, quantity: 1 }], [mugWithBeans]), { units: 1 });
+  });
+
+  test('an earned gift that is not in the cart is not answered with "buy more"', () => {
+    // Two bags earn a mug; what is missing is the mug.
+    assert.deepEqual(price([beans], [mugWithBeans], { at }).rules, [
+      { ruleId: 'mug', status: 'noEffect', amount: 0 },
+    ]);
+    // Four bags earn two mugs and one is in the cart: still the mug.
+    const quote = price([{ ...beans, quantity: 4 }, mug], [mugWithBeans], { at });
+    assert.deepEqual(quote.rules, [{ ruleId: 'mug', status: 'applied', amount: 900 }]);
+  });
+
+  test('lines closed by an exclusive rule are not counted', () => {
+    const only: Rule = {
+      id: 'only',
+      kind: 'percentOff',
+      rate: 1000,
+      priority: 1,
+      exclusive: true,
+      target: { skus: ['coffee'] },
+    };
+    const mix: Rule = { id: 'mix', kind: 'cheapestFree', groupSize: 3, free: 1 };
+    // The two coffees are closed: four cakes count, not six units.
+    const cakes = { ...cake, quantity: 4 };
+    assert.deepEqual(next([coffee, cakes], [only, mix], 1), { units: 2 });
+    // And the coffees, one short of a free one, are not the nearest line.
+    const threeForTwo: Rule = { id: '3for2', kind: 'buyXGetY', buy: 2, free: 1 };
+    assert.deepEqual(next([coffee, cakes], [only, threeForTwo], 1), { units: 2, sku: 'cake' });
+    // A rule that is blocked altogether says nothing.
+    const blocked = price([coffee], [only, threeForTwo], { at }).rules[1];
+    assert.deepEqual(blocked, { ruleId: '3for2', status: 'blocked', amount: 0 });
+  });
+
+  test('only rules that count units and ran have the field', () => {
+    const rules: Rule[] = [
+      { id: 'percent', kind: 'percentOff', rate: 1000 },
+      { id: 'unit', kind: 'amountOffUnit', amount: 10 },
+      { id: 'later', kind: 'buyXGetY', buy: 2, free: 1, validFrom: '2027-01-01T00:00:00Z' },
+      { id: 'only', kind: 'buyXGetY', buy: 2, free: 1, exclusive: true },
+      {
+        id: 'menu',
+        kind: 'bundleSlots',
+        slots: [{ skus: ['coffee'] }, { skus: ['cake'] }],
+        price: 700,
+        target: { skus: ['tea'] },
+      },
+      { id: 'spend', kind: 'giftFromAmount', minAmount: 100, free: 1, gift: { skus: ['mug'] } },
+      { id: 'cart', kind: 'cartAmountOff', amount: 100 },
+    ];
+    const quote = price([coffee, cake, mug], rules, { at });
+    assert.deepEqual(quote.rules.map((r) => r.status), [
+      'applied',
+      'applied',
+      'notValidNow',
+      'blocked',
+      'noEffect',
+      'applied',
+      'applied',
+    ]);
+    for (const outcome of quote.rules) assert.equal('next' in outcome, false, outcome.ruleId);
+    assertAddsUp(quote);
   });
 });

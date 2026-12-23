@@ -215,6 +215,19 @@ export type RuleStatus =
   /** Left out because of an exclusive rule. */
   | 'blocked';
 
+/** How far a rule that counts units is from its next step. */
+export interface NextStep {
+  /** Units to add until the rule's next step, at least 1. */
+  units: number;
+  /**
+   * The line to add them to, for the rules that count every line on its own
+   * (`tieredPrice`, `buyXGetY`): the line with the shortest way, the first in
+   * cart order when two are equally near. Not set for the rules that count
+   * their lines together, where a unit on any counted line moves the count.
+   */
+  sku?: string;
+}
+
 export interface RuleOutcome {
   ruleId: string;
   status: RuleStatus;
@@ -227,6 +240,19 @@ export interface RuleOutcome {
    * cart with it, since other rules may lower that item too.
    */
   missing?: Minor;
+  /**
+   * Only with `applied` and `noEffect`, and only for the rules that count
+   * units: how many more units bring the next step. That is the next tier of
+   * `tieredPrice`, the next free units of `buyXGetY` and `cheapestFree`, the
+   * next group of `bundlePrice` and the next gift of `giftWith`. A
+   * `tieredPrice` line that is on the last tier has no next step.
+   *
+   * It is a count, not a promise of a lower price: a tier or a group only
+   * applies while it makes the line cheaper, a gift has to be a line of the
+   * cart, and a `maxDiscount` may already be used up. Price the cart with the
+   * units added to see what they change.
+   */
+  next?: NextStep;
 }
 
 export interface Quote {

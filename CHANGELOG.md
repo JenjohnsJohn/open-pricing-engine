@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.0 – 2026-12-23
+
+- A rule outcome can carry `next`: how many more units bring the rule's next step, for "one more
+  and one is free". It is there for the rules that count units, when the rule ran (`applied` or
+  `noEffect`): the next tier of `tieredPrice`, the next free units of `buyXGetY` and
+  `cheapestFree`, the next group of `bundlePrice`, the next gift of `giftWith`.
+- `tieredPrice` and `buyXGetY` count every line on its own: `next` is `{ units, sku }` for the
+  line that is nearest, the first of the cart when two are equally near. The rules that count
+  their lines together report `{ units }`.
+- No `next` on the last tier, for a `giftWith` rule whose earned gifts are not all in the cart
+  (the gift is what is missing there), and for `bundleSlots`.
+- Code that compares a whole outcome with `{ ruleId, status, amount }` sees the new field on
+  these rules. Nothing else in a quote changes.
+
 ## 0.11.0 – 2026-12-23
 
 - A rule outcome with the status `belowMinimum` now carries `missing`: what the lines the rule
