@@ -678,7 +678,9 @@ describe('gift from an amount on', () => {
 
   test('reports belowMinimum while the amount is not reached', () => {
     const quote = price([{ ...beans, quantity: 2 }, mug], [mugFrom30], { at });
-    assert.deepEqual(quote.rules, [{ ruleId: 'mug', status: 'belowMinimum', amount: 0 }]);
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'mug', status: 'belowMinimum', amount: 0, missing: 620 },
+    ]);
     assert.equal(quote.total, 3280);
   });
 
@@ -1208,5 +1210,106 @@ describe('maxDiscount', () => {
     const big: CartLine[] = ['a', 'b'].map((sku) => ({ sku, unitPrice: 4e9, quantity: 1 }));
     const rules: Rule[] = [{ id: 'r', kind: 'percentOff', rate: 5000, maxDiscount: 3e9 }];
     assert.throws(() => price(big, rules, { at }), /rule r: amount is too large/);
+  });
+});
+
+describe('what is missing below a minimum', () => {
+  const beans: CartLine = { sku: 'beans', unitPrice: 1190, quantity: 2, tags: ['retail'] };
+  const mug: CartLine = { sku: 'mug', unitPrice: 900, quantity: 1, tags: ['gifts'] };
+  const fiveOff: Rule = { id: 'five-off', kind: 'cartAmountOff', amount: 500, minAmount: 3000 };
+
+  test('a cart rule says how far the cart is from its minimum', () => {
+    const quote = price([beans], [fiveOff], { at });
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'five-off', status: 'belowMinimum', amount: 0, missing: 620 },
+    ]);
+    assertAddsUp(quote);
+  });
+
+  test('adding what is missing reaches the minimum, one cent less does not', () => {
+    const filler = (unitPrice: number): CartLine => ({ sku: 'filler', unitPrice, quantity: 1 });
+    assert.equal(price([beans, filler(620)], [fiveOff], { at }).rules[0]?.status, 'applied');
+    assert.deepEqual(price([beans, filler(619)], [fiveOff], { at }).rules[0], {
+      ruleId: 'five-off',
+      status: 'belowMinimum',
+      amount: 0,
+      missing: 1,
+    });
+  });
+
+  test('only the targeted lines count', () => {
+    const retail: Rule = { ...fiveOff, target: { tags: ['retail'] } };
+    // 2380 of beans and 900 of mugs: the mug brings the rule no closer.
+    assert.equal(price([beans, mug], [retail], { at }).rules[0]?.missing, 620);
+    assert.equal(price([mug], [retail], { at }).rules[0]?.missing, 3000);
+  });
+
+  test('it is counted after the line rules', () => {
+    const rules: Rule[] = [{ id: 'ten', kind: 'percentOff', rate: 1000 }, fiveOff];
+    // 2380 less 10 % is 2142.
+    assert.equal(price([beans], rules, { at }).rules[1]?.missing, 858);
+  });
+
+  test('and after the cart rules before it', () => {
+    const rules: Rule[] = [
+      { id: 'welcome', kind: 'cartAmountOff', amount: 200, priority: 1 },
+      { ...fiveOff, minAmount: 2380 },
+    ];
+    const quote = price([beans], rules, { at });
+    assert.deepEqual(quote.rules[1], {
+      ruleId: 'five-off',
+      status: 'belowMinimum',
+      amount: 0,
+      missing: 200,
+    });
+    assertAddsUp(quote);
+  });
+
+  test('a percentage from a minimum on reports it the same way', () => {
+    const rules: Rule[] = [{ id: 'r', kind: 'cartPercentOff', rate: 1000, minAmount: 2500 }];
+    assert.equal(price([beans], rules, { at }).rules[0]?.missing, 120);
+  });
+
+  test('giftFromAmount: gift lines do not count, earlier line rules do', () => {
+    const gift: Rule = {
+      id: 'mug',
+      kind: 'giftFromAmount',
+      minAmount: 3000,
+      free: 1,
+      gift: { skus: ['mug'] },
+    };
+    assert.equal(price([beans, mug], [gift], { at }).rules[0]?.missing, 620);
+    const rules: Rule[] = [
+      { id: 'ten', kind: 'percentOff', rate: 1000, target: { skus: ['beans'] }, priority: 1 },
+      gift,
+    ];
+    assert.equal(price([beans, mug], rules, { at }).rules[1]?.missing, 858);
+  });
+
+  test('with prices that contain tax it is a gross amount', () => {
+    const taxed = { ...beans, taxRate: 700 };
+    const quote = price([taxed], [fiveOff], { at, taxMode: 'inclusive' });
+    assert.equal(quote.rules[0]?.missing, 620);
+  });
+
+  test('no other outcome carries it', () => {
+    const rules: Rule[] = [
+      { id: 'applied', kind: 'percentOff', rate: 1000 },
+      { id: 'no-effect', kind: 'percentOff', rate: 1000, target: { skus: ['tea'] } },
+      { id: 'later', kind: 'percentOff', rate: 1000, validFrom: '2027-01-01T00:00:00Z' },
+      { id: 'cart', kind: 'cartAmountOff', amount: 100, minAmount: 100 },
+      { id: 'blocked', kind: 'cartAmountOff', amount: 100, minAmount: 99_999, exclusive: true },
+      { id: 'late', kind: 'cartAmountOff', amount: 100, minAmount: 5000, validUntil: '2026-01-01T00:00:00Z' },
+    ];
+    const quote = price([beans], rules, { at });
+    assert.deepEqual(quote.rules.map((r) => r.status), [
+      'applied',
+      'noEffect',
+      'notValidNow',
+      'applied',
+      'blocked',
+      'notValidNow',
+    ]);
+    for (const outcome of quote.rules) assert.equal('missing' in outcome, false, outcome.ruleId);
   });
 });
