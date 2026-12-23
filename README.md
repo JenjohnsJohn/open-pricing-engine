@@ -224,7 +224,8 @@ The amount is what the targeted lines cost at the moment the rule runs: after th
 before it, before any cart rule. Give the rule a higher `priority` to compare list prices
 instead. The gift is earned once, however far the amount is passed. While the amount is not
 reached the rule reports `belowMinimum`, so an app can tell "spend a little more" from "add the
-mug" (`noEffect`). Gift lines never count towards the amount.
+mug" (`noEffect`), and `missing` says how much more (see
+[Close to an offer](#close-to-an-offer)). Gift lines never count towards the amount.
 
 Exclusive rules: an exclusive line rule is left out on a line that an earlier rule already
 reduced, and once it has applied to a line, later line rules skip that line. Cart rules have the
@@ -291,6 +292,7 @@ interface Quote {
   lines: QuoteLine[];      // sku, quantity, unitPrice, listAmount, adjustments, discount,
                            // taxRate, net, tax, gross
   rules: RuleOutcome[];    // one per rule: applied | notValidNow | noEffect | belowMinimum | blocked
+                           // with its amount; below a minimum also `missing`
   listTotal: number;
   discountTotal: number;
   netTotal: number;
@@ -305,6 +307,25 @@ These always hold, and the tests check them on every priced cart:
 - a line's adjustments add up to its `discount`, and `net + tax = gross`;
 - the amounts of all rule outcomes add up to `discountTotal`;
 - `total = netTotal + taxTotal`, and `taxes` adds up to `taxTotal`.
+
+### Close to an offer
+
+A rule that did not reach its `minAmount` reports `belowMinimum` and how much is missing:
+
+```ts
+const rules: Rule[] = [{ id: 'over-30', kind: 'cartAmountOff', amount: 500, minAmount: 3000 }];
+const quote = price([{ sku: 'beans', unitPrice: 1190, quantity: 2 }], rules);
+
+quote.rules; // [{ ruleId: 'over-30', status: 'belowMinimum', amount: 0, missing: 620 }]
+```
+
+That is the number behind "6.20 more and you save 5.00". `cartPercentOff`, `cartAmountOff` and
+`giftFromAmount` report it; no other status carries the field. `missing` is counted the way the
+rule counts: over the lines it targets (for a gift rule without the gift lines), at the moment the
+rule ran. So it comes after the rules before it – with 10 % off the beans, the cart above is at
+21.42 and 8.58 are missing. For the same reason it is not a promise about a certain item: a
+product at 6.20 that another rule lowers leaves the cart short again. To know whether an item
+closes the gap, price the cart with it.
 
 Invalid input (fractions of a cent, a quantity below one, a rate above 100 %, a date that does not
 parse, the same rule id twice) throws a `PricingError` instead of producing a quote.
