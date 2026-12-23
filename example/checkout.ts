@@ -72,5 +72,8 @@ console.log('\nRules:');
 for (const outcome of quote.rules) {
   // A rule below its minimum says how much is missing: "19.63 EUR more and you save 10.00 EUR".
   const missing = outcome.missing === undefined ? '' : ` (${euro(outcome.missing)} missing)`;
-  console.log(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}`);
+  // A rule that counts units says how many more bring its next step: "1 more and one is free".
+  const next = outcome.next;
+  const more = next === undefined ? '' : ` (next step: ${next.units} more ${next.sku ?? 'units'})`;
+  console.log(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}${more}`);
 }
