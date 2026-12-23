@@ -1,0 +1,30 @@
+name: An offer the rules cannot express
+description: A promotion or a price that none of the rule kinds can describe.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: offer
+    attributes:
+      label: The offer, in the words a customer reads
+      placeholder: "A main and two sides for 12.00"
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: One cart and what it should cost
+      description: A few lines with made-up skus and prices in minor units, and the total you expect. Add a second cart when the offer has an edge, such as units left over.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: The rule or the combination of rules that came closest, and where it goes wrong.
+      render: ts
+  - type: textarea
+    id: questions
+    attributes:
+      label: What the offer leaves open
+      description: "For example: which units go into the offer when there is a choice, whether it combines with other rules, what happens below a minimum."

@@ -1,0 +1,43 @@
+name: A wrong price
+description: A quote that is not what the cart and the rules should give.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Carts and rules are plain data, so the call itself is the best report. Please use made-up skus and prices, not a real order.
+  - type: input
+    id: version
+    attributes:
+      label: open-pricing-engine version
+      placeholder: "0.11.0"
+    validations:
+      required: true
+  - type: textarea
+    id: call
+    attributes:
+      label: The call
+      description: The smallest cart, the rules and the options of `price(cart, rules, options)` that show the problem. Amounts in minor units.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What came out
+      description: The parts of the quote that are wrong, for example `total`, the `adjustments` of a line or the entry in `rules`.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and how you worked it out
+      description: The amount, and the sum behind it in a line or two. With tax, say whether prices are net or gross.
+    validations:
+      required: true
+  - type: input
+    id: at
+    attributes:
+      label: The pricing moment
+      description: Only when a rule has `validFrom` or `validUntil`. The `at` you passed, or "now" with your time zone.
+      placeholder: "2026-12-24T09:00:00+01:00"

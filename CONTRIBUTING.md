@@ -57,3 +57,7 @@ rounding happens), write the choice into the README section "Decisions".
 The most useful report is the call itself: lines, rules, options (with `at`), the quote you got
 and the amount you expected. Rules and carts are plain data, so they paste well into an issue.
 Please leave out real customer or order data.
+
+The issue form "A wrong price" asks for exactly these. For a promotion that no rule kind can
+describe there is a second form, "An offer the rules cannot express": the offer in the words a
+customer reads, and one cart with what it should cost.
