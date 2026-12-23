@@ -1,5 +1,5 @@
 // A small café order, priced with eight rules. Run with: npm run example
-import { price, type CartLine, type Rule } from '../src/index.js';
+import { price, refund, type CartLine, type Rule } from '../src/index.js';
 
 const cart: CartLine[] = [
   { sku: 'espresso', unitPrice: 280, quantity: 3, tags: ['drinks'], taxRate: 1900 },
@@ -76,4 +76,11 @@ for (const outcome of quote.rules) {
   const next = outcome.next;
   const more = next === undefined ? '' : ` (next step: ${next.units} more ${next.sku ?? 'units'})`;
   console.log(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}${more}`);
+}
+
+// Two bags of beans come back. They are refunded at what they cost in this quote.
+const back = refund(quote, [{ line: 2, quantity: 2 }]);
+console.log(`\nRefund for 2 x beans-250g: ${euro(back.total)}`);
+for (const tax of back.taxes) {
+  console.log(`  contains ${tax.rate / 100} % tax: ${euro(tax.tax)} on ${euro(tax.net)}`);
 }
