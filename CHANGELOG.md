@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0 – 2026-12-23
+
+- `refund(quote, returned)`: what a customer gets back for returned units of a priced cart. A
+  unit comes back at what it cost in the quote – the net and tax of its line after every rule,
+  divided evenly over the line's units. The result has the lines, the totals and tax per rate.
+- `returnedBefore` on a returned line says how many of its units were refunded earlier. With it
+  the refunds of a line add up to exactly what the line cost, however the returns are split, and
+  returning everything gives back `quote.total`.
+- `refund` does not take offers back; for that, price the cart that is kept and refund the
+  difference. The README section "Refunds" has both.
+- New types: `ReturnedUnits`, `Refund`, `RefundLine`. `price` and the rule format are unchanged.
+
 ## 0.12.0 – 2026-12-23
 
 - A rule outcome can carry `next`: how many more units bring the rule's next step, for "one more
