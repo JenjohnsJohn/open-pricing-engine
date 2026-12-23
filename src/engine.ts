@@ -74,15 +74,27 @@ export function price(
   const record = (rule: Rule, status: RuleStatus, amount = 0): void => {
     outcomes.push({ ruleId: rule.id, status, amount });
   };
+  /** A rule whose `minAmount` was not reached, with what its lines are short of it. */
+  const recordBelow = (rule: Rule, minAmount: Minor, reached: Minor): void => {
+    outcomes.push({
+      ruleId: rule.id,
+      status: 'belowMinimum',
+      amount: 0,
+      missing: minAmount - reached,
+    });
+  };
 
   for (const rule of ordered.filter(isLineRule)) {
     if (!validAt(rule, at)) {
       record(rule, 'notValidNow');
       continue;
     }
-    if (rule.kind === 'giftFromAmount' && spentTowards(rule, working) < rule.minAmount) {
-      record(rule, 'belowMinimum');
-      continue;
+    if (rule.kind === 'giftFromAmount') {
+      const spent = spentTowards(rule, working);
+      if (spent < rule.minAmount) {
+        recordBelow(rule, rule.minAmount, spent);
+        continue;
+      }
     }
     let taken = 0;
     let blocked = false;
@@ -135,8 +147,9 @@ export function price(
     }
     const eligible = working.filter((w) => matches(rule.target, w.line));
     const base = eligible.reduce((sum, w) => sum + w.amount, 0);
-    if (base < (rule.minAmount ?? 0)) {
-      record(rule, 'belowMinimum');
+    const minAmount = rule.minAmount ?? 0;
+    if (base < minAmount) {
+      recordBelow(rule, minAmount, base);
       continue;
     }
     const off = Math.min(

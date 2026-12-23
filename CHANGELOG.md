@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 – 2026-12-23
+
+- A rule outcome with the status `belowMinimum` now carries `missing`: what the lines the rule
+  counts are short of its `minAmount`. A checkout can say "4.20 more and you save 5.00" without
+  doing the rule's sum again. It is there for `cartPercentOff`, `cartAmountOff` and
+  `giftFromAmount`, and it is the difference at the moment the rule ran, after the rules before
+  it. Other outcomes do not have the field.
+
 ## 0.10.0 – 2026-12-22
 
 - `maxDiscount` on every rule: the most the rule takes off one cart ("20 % off, at most 50.00").
