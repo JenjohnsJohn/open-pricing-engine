@@ -1,4 +1,4 @@
-// A small café order, priced with seven rules. Run with: npm run example
+// A small café order, priced with eight rules. Run with: npm run example
 import { price, type CartLine, type Rule } from '../src/index.js';
 
 const cart: CartLine[] = [
@@ -49,6 +49,7 @@ const rules: Rule[] = [
     validFrom: '2026-06-01T00:00:00+02:00',
     validUntil: '2026-09-01T00:00:00+02:00',
   },
+  { id: 'over-80-euro', kind: 'cartAmountOff', amount: 1000, minAmount: 8000 },
   { id: 'over-50-euro', kind: 'cartAmountOff', amount: 500, minAmount: 5000 },
 ];
 
@@ -69,5 +70,7 @@ for (const tax of quote.taxes) {
 }
 console.log('\nRules:');
 for (const outcome of quote.rules) {
-  console.log(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}`);
+  // A rule below its minimum says how much is missing: "19.63 EUR more and you save 10.00 EUR".
+  const missing = outcome.missing === undefined ? '' : ` (${euro(outcome.missing)} missing)`;
+  console.log(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}`);
 }
