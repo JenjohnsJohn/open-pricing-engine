@@ -219,6 +219,14 @@ export interface RuleOutcome {
   ruleId: string;
   status: RuleStatus;
   amount: Minor;
+  /**
+   * Only with `belowMinimum`: what the lines the rule counts are short of its
+   * `minAmount`, at least 1. It is the difference at the moment the rule ran,
+   * so after the rules before it. That is enough for "4.20 more and you save
+   * 5.00"; whether a certain item closes the gap is answered by pricing the
+   * cart with it, since other rules may lower that item too.
+   */
+  missing?: Minor;
 }
 
 export interface Quote {
