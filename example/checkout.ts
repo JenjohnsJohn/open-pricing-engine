@@ -68,6 +68,16 @@ console.log(`\nTotal ${euro(quote.total)} (discounts ${euro(quote.discountTotal)
 for (const tax of quote.taxes) {
   console.log(`  contains ${tax.rate / 100} % tax: ${euro(tax.tax)} on ${euro(tax.net)}`);
 }
+// Paid in cash where the smallest coin is five cents: the same lines and tax, and a rounded
+// amount to pay.
+const cash = price(cart, rules, {
+  at: new Date('2026-12-21T09:00:00+01:00'),
+  taxMode: 'inclusive',
+  cashRounding: { step: 5 },
+});
+if (cash.payable !== undefined && cash.rounding !== undefined) {
+  console.log(`  in cash: ${euro(cash.payable)} (rounding ${euro(cash.rounding)})`);
+}
 console.log('\nRules:');
 for (const outcome of quote.rules) {
   // A rule below its minimum says how much is missing: "19.63 EUR more and you save 10.00 EUR".
