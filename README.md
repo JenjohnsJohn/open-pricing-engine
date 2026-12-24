@@ -63,7 +63,7 @@ npm run example
 | `buyXGetY` | For every `buy` paid units, `free` more cost nothing | `buy`, `free` |
 | `cheapestFree` | Mix and match: for every `groupSize` units on the targeted lines together, the `free` cheapest units cost nothing | `groupSize`, `free` |
 | `bundlePrice` | A fixed price for a group: every `size` units on the targeted lines together cost `price` | `size`, `price` |
-| `bundleSlots` | A set with slots: one unit from every slot costs `price` together | `slots: [{ skus?, tags? }, …]`, `price` |
+| `bundleSlots` | A set with slots: one unit from every slot – or `count` units – costs `price` together | `slots: [{ skus?, tags?, count? }, …]`, `price` |
 | `giftWith` | A gift with a purchase: for every `buy` units on the targeted lines, `free` units on the `gift` lines cost nothing | `buy`, `gift: { skus?, tags? }`, `free` |
 | `giftFromAmount` | A gift from an amount on: when the targeted lines together cost at least `minAmount`, `free` units on the `gift` lines cost nothing | `minAmount`, `gift: { skus?, tags? }`, `free` |
 | `cartPercentOff` | A share off the targeted lines together | `rate`, `minAmount?` |
@@ -186,6 +186,23 @@ whose units cost the price or less, so a second, cheaper lunch in the same cart 
 to fill a set. The discount is what the units in sets cost before, minus the price of the sets,
 spread over their lines by amount. A line that matches two slots fills the first of them (see
 [Decisions](#decisions)). With a `target`, only lines it matches can fill a slot.
+
+A slot takes more than one unit per set with `count` ("one main and two sides for 10.00"):
+
+```ts
+{
+  id: 'plate',
+  kind: 'bundleSlots',
+  slots: [{ tags: ['main'] }, { tags: ['side'], count: 2 }],
+  price: 1000,
+}
+```
+
+The two sides need not be the same: a burger at 8.00 with fries at 3.00 and slaw at 2.00 is one
+set, and the 3.00 it saves are spread over the three lines. The slot holds a set for every full
+`count` of its units, so five sides are two sets and one side is left over. The rest is as
+before: the dearest units of the slot go first, across its lines, and the sets stop at the first
+one whose units cost the price or less. Without `count` a slot takes one unit.
 
 `giftWith` is a line rule with two sets of lines ("buy 2 bags of beans, get a mug free"):
 
@@ -487,9 +504,9 @@ Which of the two is right is a question for the shop's terms, not for the engine
   more than 30 % off in total") or over several orders of a customer is not covered.
 - `giftFromAmount` compares amounts as the cart is priced: net amounts when prices are net,
   gross amounts with `taxMode: 'inclusive'`. It does not convert between the two.
-- `bundleSlots` takes one unit per slot. A set with two units of one kind ("a main and two
-  sides") is not covered: two slots with the same target do not do it, since every matching line
-  fills the first of them.
+- `bundleSlots` takes a fixed number of units per slot. "One main and up to two sides", or a
+  set whose price depends on what fills it, is not covered. Two slots with the same target are
+  not one slot with `count: 2`: every matching line fills the first of them.
 - `refund` knows the units of a line as equal: it cannot say which of three espressi was the free
   one. It also does not remember earlier refunds; `returnedBefore` comes from the order.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
