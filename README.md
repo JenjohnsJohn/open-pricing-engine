@@ -597,7 +597,9 @@ Which of the two is right is a question for the shop's terms, not for the engine
 - `hours` know the week, not the calendar: no public holidays, no "first Monday of the month", no
   exceptions for single dates. Use `validFrom` / `validUntil` for a date, or pass only the rules
   that are on. When the clocks change, a local time that is skipped never comes and one that
-  comes twice is on both times.
+  comes twice is on both times: a window from 02:00 to 03:00 is not on at all on the night the
+  clocks go forward in Berlin, and on for two hours on the night they go back
+  (`test/clock-change.test.ts`).
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
