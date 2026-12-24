@@ -5,12 +5,14 @@ import {
   netOfGross,
   percentOf,
   PricingError,
+  roundToStep,
   type Minor,
 } from './money.js';
 import type {
   BundlePriceRule,
   BundleSlotsRule,
   CartLine,
+  CashRounding,
   CartRule,
   CheapestFreeRule,
   GiftFromAmountRule,
@@ -43,7 +45,9 @@ interface WorkingLine {
  * Line rules run first, each on what the earlier ones left of a line; cart
  * rules then run on the lines together and their discount is spread back over
  * the lines, so every line of the quote adds up on its own. Tax is worked out
- * at the end, rounded per line or per rate (`options.taxRounding`). The
+ * at the end, rounded per line or per rate (`options.taxRounding`). With
+ * `options.cashRounding` the quote also carries the total as it is paid in
+ * cash; nothing else in it changes. The
  * function has no state and does not read the clock when `options.at` is given.
  */
 export function price(
@@ -56,6 +60,8 @@ export function price(
   const taxRounding = options.taxRounding ?? 'line';
   const defaultTaxRate = options.defaultTaxRate ?? 0;
   assertWhole(defaultTaxRate, 'defaultTaxRate');
+  const cash = options.cashRounding;
+  if (cash !== undefined) checkCashRounding(cash);
 
   const working = lines.map((line): WorkingLine => {
     checkLine(line);
@@ -211,7 +217,7 @@ export function price(
   const sum = (pick: (l: QuoteLine) => Minor): Minor =>
     quoteLines.reduce((total, l) => total + pick(l), 0);
 
-  return {
+  const quote: Quote = {
     lines: quoteLines,
     rules: outcomes,
     listTotal: sum((l) => l.listAmount),
@@ -221,6 +227,11 @@ export function price(
     total: sum((l) => l.gross),
     taxes: [...byRate.values()].sort((a, b) => a.rate - b.rate),
   };
+  if (cash !== undefined) {
+    quote.payable = roundToStep(quote.total, cash.step, cash.mode);
+    quote.rounding = quote.payable - quote.total;
+  }
+  return quote;
 }
 
 /**
@@ -671,6 +682,14 @@ function validAt(rule: Rule, at: Date): boolean {
   if (rule.validFrom !== undefined && time < Date.parse(rule.validFrom)) return false;
   if (rule.validUntil !== undefined && time >= Date.parse(rule.validUntil)) return false;
   return true;
+}
+
+function checkCashRounding(cash: CashRounding): void {
+  assertWhole(cash.step, 'cashRounding.step', 1);
+  const mode: unknown = cash.mode;
+  if (mode !== undefined && mode !== 'nearest' && mode !== 'down' && mode !== 'up') {
+    throw new PricingError(`cashRounding.mode must be nearest, down or up, got ${String(mode)}`);
+  }
 }
 
 function checkLine(line: CartLine): void {
