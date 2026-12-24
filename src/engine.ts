@@ -23,6 +23,7 @@ import type {
   Rule,
   RuleOutcome,
   RuleStatus,
+  Slot,
   Target,
 } from './types.js';
 
@@ -464,11 +465,12 @@ function bundlePrice(rule: BundlePriceRule, lines: readonly WorkingLine[]): Mino
  * A line fills the first slot that matches it. In every slot the dearest
  * units come first, by what a unit costs after the earlier rules; lines with
  * the same unit amount give theirs in cart order. Sets are made from the top:
- * the first takes the dearest unit of every slot, the next the dearest that
- * are left. So each set is worth no more than the one before, and the sets
- * stop at the first one whose units cost `price` or less - a rule never
- * raises a price. The difference between what the units in sets cost and the
- * price of the sets is spread over their lines by amount.
+ * the first takes the dearest units of every slot - one, or as many as the
+ * slot's `count` says - the next the dearest that are left. So each set is
+ * worth no more than the one before, and the sets stop at the first one whose
+ * units cost `price` or less - a rule never raises a price. The difference
+ * between what the units in sets cost and the price of the sets is spread
+ * over their lines by amount.
  */
 function bundleSlots(rule: BundleSlotsRule, lines: readonly WorkingLine[]): Minor[] {
   const none = lines.map(() => 0);
@@ -486,23 +488,45 @@ function bundleSlots(rule: BundleSlotsRule, lines: readonly WorkingLine[]): Mino
     );
   }
 
-  // Walk down all slots at once. While no slot moves on to its next line, the
-  // next set is worth the same as the last one, so whole runs are taken.
+  // Walk down all slots at once. While every slot takes its units from one
+  // line, the next set is worth the same as the last one, so whole runs are
+  // taken; a set that takes units from two lines of a slot is made on its own.
+  const counts = rule.slots.map((slot) => slot.count ?? 1);
   const inSets = lines.map(() => 0);
+  /** Per slot: the line the next unit comes from, and how many of its units are gone. */
   const position = slots.map(() => 0);
   const used = slots.map(() => 0);
   let sets = 0;
   for (;;) {
-    const current = slots.map((slot, i) => slot[position[i] ?? 0]);
-    if (current.some((entry) => entry === undefined)) break;
-    const entries = current as { w: WorkingLine; index: number }[];
-    if (!costsMoreThan(entries.map((entry) => entry.w), rule.price)) break;
-    const run = Math.min(...entries.map((entry, i) => entry.w.line.quantity - (used[i] ?? 0)));
+    const taken = slots.map((slot, i) =>
+      nextUnits(slot, position[i] ?? 0, used[i] ?? 0, counts[i] ?? 1),
+    );
+    if (taken.some((units) => units === undefined)) break;
+    const set = taken as SetUnits[];
+    if (!costsMoreThan(set.flatMap((units) => units.parts), rule.price)) break;
+    const run = Math.min(
+      ...set.map((units, i) => {
+        const only = units.parts.length === 1 ? units.parts[0] : undefined;
+        if (only === undefined) return 1;
+        return Math.floor((only.w.line.quantity - (used[i] ?? 0)) / (counts[i] ?? 1));
+      }),
+    );
     sets += run;
-    entries.forEach((entry, i) => {
-      inSets[entry.index] = (inSets[entry.index] ?? 0) + run;
-      used[i] = (used[i] ?? 0) + run;
-      if (used[i] === entry.w.line.quantity) {
+    set.forEach((units, i) => {
+      const only = units.parts.length === 1 ? units.parts[0] : undefined;
+      if (only === undefined) {
+        // Units of two or more lines: `run` is 1 here.
+        for (const part of units.parts) {
+          inSets[part.index] = (inSets[part.index] ?? 0) + part.units;
+        }
+        position[i] = units.position;
+        used[i] = units.used;
+        return;
+      }
+      const more = run * (counts[i] ?? 1);
+      inSets[only.index] = (inSets[only.index] ?? 0) + more;
+      used[i] = (used[i] ?? 0) + more;
+      if (used[i] === only.w.line.quantity) {
         position[i] = (position[i] ?? 0) + 1;
         used[i] = 0;
       }
@@ -522,17 +546,59 @@ function bundleSlots(rule: BundleSlotsRule, lines: readonly WorkingLine[]): Mino
   return off <= 0 ? none : allocate(off, amounts);
 }
 
+/** Units of one line that go into a set. */
+interface SetPart {
+  w: WorkingLine;
+  index: number;
+  units: number;
+}
+
+/** The units one slot gives to the next set, and where the slot stands after it. */
+interface SetUnits {
+  parts: SetPart[];
+  position: number;
+  used: number;
+}
+
 /**
- * Whether one unit of each line together costs more than `price`. A unit
- * costs `amount / quantity`, which need not be a whole number after earlier
- * rules, so the fractions are added exactly instead of rounded.
+ * The next `count` units of a slot whose lines are sorted dearest first,
+ * starting at line `position` with `used` of its units gone. `undefined`
+ * when the slot has fewer units left than that.
  */
-function costsMoreThan(lines: readonly WorkingLine[], price: Minor): boolean {
+function nextUnits(
+  slot: readonly { w: WorkingLine; index: number }[],
+  position: number,
+  used: number,
+  count: number,
+): SetUnits | undefined {
+  const parts: SetPart[] = [];
+  let left = count;
+  while (left > 0) {
+    const entry = slot[position];
+    if (entry === undefined) return undefined;
+    const units = Math.min(left, entry.w.line.quantity - used);
+    parts.push({ w: entry.w, index: entry.index, units });
+    left -= units;
+    used += units;
+    if (used === entry.w.line.quantity) {
+      position += 1;
+      used = 0;
+    }
+  }
+  return { parts, position, used };
+}
+
+/**
+ * Whether the given units together cost more than `price`. A unit costs
+ * `amount / quantity` of its line, which need not be a whole number after
+ * earlier rules, so the fractions are added exactly instead of rounded.
+ */
+function costsMoreThan(parts: readonly SetPart[], price: Minor): boolean {
   let numerator = 0n;
   let denominator = 1n;
-  for (const w of lines) {
+  for (const { w, units } of parts) {
     const quantity = BigInt(w.line.quantity);
-    numerator = numerator * quantity + BigInt(w.amount) * denominator;
+    numerator = numerator * quantity + BigInt(w.amount) * BigInt(units) * denominator;
     denominator *= quantity;
   }
   return numerator > BigInt(price) * denominator;
@@ -667,6 +733,9 @@ function checkRules(rules: readonly Rule[]): void {
         }
         if (!slots.every(names)) {
           throw new PricingError(`${name}: every slot needs at least one sku or tag`);
+        }
+        for (const slot of slots as readonly Slot[]) {
+          if (slot.count !== undefined) assertWhole(slot.count, `${name}: count of a slot`, 1);
         }
         assertWhole(rule.price, `${name}: price`);
         break;
