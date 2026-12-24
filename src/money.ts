@@ -58,3 +58,28 @@ export function allocate(total: Minor, weights: readonly number[]): Minor[] {
   }
   return parts;
 }
+
+/** How an amount that lies between two multiples of a step is rounded. */
+export type StepRounding = 'nearest' | 'down' | 'up';
+
+/**
+ * `amount` as a multiple of `step`, for a currency whose smallest coin is
+ * larger than its smallest unit (step 5 when cash is paid to five cents).
+ * `nearest` takes the closer multiple and the upper one when both are equally
+ * far, which only happens with an even step; `down` and `up` never cross the
+ * amount. Both numbers must be whole, the amount not negative, the step at
+ * least 1.
+ */
+export function roundToStep(amount: Minor, step: number, mode: StepRounding = 'nearest'): Minor {
+  assertWhole(amount, 'amount');
+  assertWhole(step, 'step', 1);
+  const rest = amount % step;
+  if (rest === 0) return amount;
+  const below = amount - rest;
+  const up = mode === 'up' || (mode === 'nearest' && 2 * rest >= step);
+  const rounded = up ? below + step : below;
+  if (!Number.isSafeInteger(rounded)) {
+    throw new PricingError('amount is too large to calculate exactly');
+  }
+  return rounded;
+}

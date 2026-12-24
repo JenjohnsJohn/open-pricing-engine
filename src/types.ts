@@ -1,4 +1,4 @@
-import type { BasisPoints, Minor } from './money.js';
+import type { BasisPoints, Minor, StepRounding } from './money.js';
 
 export interface CartLine {
   sku: string;
@@ -191,6 +191,19 @@ export interface PriceOptions {
   taxRounding?: 'line' | 'rate';
   /** Tax rate for lines that carry none. Default 0. */
   defaultTaxRate?: BasisPoints;
+  /**
+   * For a payment in cash where the smallest coin is larger than the smallest
+   * unit: the quote also says what is `payable`, the total as a multiple of
+   * `step` (5 for five cents). Lines, tax and `total` stay as they are.
+   */
+  cashRounding?: CashRounding;
+}
+
+export interface CashRounding {
+  /** The smallest amount that can be paid, in minor units, at least 1. */
+  step: number;
+  /** Default `nearest`: the closer multiple, the upper one when both are equally far. */
+  mode?: StepRounding;
 }
 
 export interface Adjustment {
@@ -277,4 +290,15 @@ export interface Quote {
   total: Minor;
   /** Tax per rate, lowest rate first; rates with no lines are not listed. */
   taxes: { rate: BasisPoints; net: Minor; tax: Minor }[];
+  /**
+   * Only with the option `cashRounding`: what is paid in cash, `total` as a
+   * multiple of the step.
+   */
+  payable?: Minor;
+  /**
+   * Only with the option `cashRounding`: `payable - total`. Negative when the
+   * customer pays less than `total`, 0 when `total` is a multiple of the step
+   * already. It belongs to no line and no tax rate.
+   */
+  rounding?: Minor;
 }
