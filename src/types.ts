@@ -96,13 +96,23 @@ export interface BundlePriceRule extends RuleBase {
  * price 1000). A slot is a target that names skus, tags or both; a line
  * belongs to the first slot that matches it. With a `target`, only lines it
  * matches can fill a slot. The dearest units of each slot go into the sets,
- * and a set is only made while it costs less than its units do.
+ * and a set is only made while it costs less than its units do. A slot with a
+ * `count` takes that many units per set ("one main and two sides").
  */
 export interface BundleSlotsRule extends RuleBase {
   kind: 'bundleSlots';
   /** At least two slots; each needs at least one sku or tag. */
-  slots: readonly Target[];
+  slots: readonly Slot[];
   price: Minor;
+}
+
+/** One slot of a set: the lines that can fill it, and how many of their units a set takes. */
+export interface Slot extends Target {
+  /**
+   * Units of this slot in one set, at least 1. Default 1. The units need not
+   * be of one line: "two sides" can be fries and a salad.
+   */
+  count?: number;
 }
 
 /**
