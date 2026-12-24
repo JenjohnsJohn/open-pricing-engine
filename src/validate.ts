@@ -1,3 +1,4 @@
+import { timeOfDay } from './hours.js';
 import { PricingError } from './money.js';
 import type { Rule } from './types.js';
 
@@ -163,6 +164,58 @@ const tiers: Field = {
   schema: { type: 'array', minItems: 1, items: objectSchema(tierFields, tierRequired) },
 };
 
+const clock: Field = {
+  check: (value, path, issues) => {
+    if (typeof value !== 'string' || !timeOfDay.test(value)) {
+      issues.push({ path, message: 'must be a time of day as HH:MM, from 00:00 to 23:59' });
+    }
+  },
+  schema: { type: 'string', pattern: timeOfDay.source },
+};
+
+const weekday = whole(1, 7);
+
+const days: Field = {
+  check: (value, path, issues) => {
+    if (!Array.isArray(value) || value.length === 0) {
+      issues.push({ path, message: 'must be a list with at least one day, 1 (Monday) to 7 (Sunday)' });
+      return;
+    }
+    value.forEach((item, index) => {
+      weekday.check(item, `${path}[${index}]`, issues);
+    });
+  },
+  schema: { type: 'array', minItems: 1, items: weekday.schema },
+};
+
+const windowFields: Record<string, Field> = { days, from: clock, until: clock };
+
+/** The times of the week a rule is on: at least one window, and no window that says nothing. */
+const hours: Field = {
+  check: (value, path, issues) => {
+    if (!Array.isArray(value) || value.length === 0) {
+      issues.push({ path, message: 'must be a list with at least one window' });
+      return;
+    }
+    value.forEach((window, index) => {
+      const at = `${path}[${index}]`;
+      if (!isRecord(window)) {
+        issues.push({ path: at, message: 'must be an object with days, from or until' });
+        return;
+      }
+      checkKeys(window, at, windowFields, [], issues);
+      if (Object.values(window).every((item) => item === undefined)) {
+        issues.push({ path: at, message: 'must have days, from or until' });
+      }
+    });
+  },
+  schema: {
+    type: 'array',
+    minItems: 1,
+    items: { ...objectSchema(windowFields, []), minProperties: 1 },
+  },
+};
+
 /** What every rule may carry. */
 const common: Record<string, Field> = {
   id: text,
@@ -171,6 +224,7 @@ const common: Record<string, Field> = {
   exclusive: flag,
   validFrom: instant,
   validUntil: instant,
+  hours,
   target,
   maxDiscount: whole(1),
 };
