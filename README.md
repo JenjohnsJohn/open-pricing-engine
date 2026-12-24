@@ -280,6 +280,7 @@ price(lines, rules, {
   taxMode: 'inclusive',                      // 'exclusive' (default) | 'inclusive'
   taxRounding: 'rate',                       // 'line' (default) | 'rate'
   defaultTaxRate: 1900,                      // for lines without a taxRate; default 0
+  cashRounding: { step: 5 },                 // adds `payable` and `rounding`; default: none
 });
 ```
 
@@ -303,6 +304,30 @@ reads naturally with `'rate'`, while `'line'` keeps every line independent of th
 cart, which is simpler when single lines are refunded later. What a tax authority expects is
 outside this package.
 
+### Cash rounding
+
+Where the smallest coin is five cents, a total of 11.22 is paid as 11.20 in cash and as 11.22 by
+card. `cashRounding` puts both into one quote:
+
+```ts
+const quote = price(lines, rules, { cashRounding: { step: 5 } });
+quote.total;     // 1122 – the lines and their tax, as without the option
+quote.payable;   // 1120 – what the till asks for
+quote.rounding;  // -2   – payable - total, for its own row on the receipt
+```
+
+`step` is the smallest amount that can be paid, in minor units. `mode` is `'nearest'` (default),
+`'down'` or `'up'`; with `'nearest'` an amount exactly between two multiples goes up, which can
+only happen with an even step (85 becomes 90 at step 10).
+
+The rounding is taken from the finished total and touches nothing else: no line, no tax amount and
+no rule outcome changes, and the invariants below hold for `total` as before. It is a difference
+between what is owed and what the coins allow, so it has no tax rate. Price the cart without the
+option, or ignore the two fields, when the customer pays by card after all.
+
+`roundToStep(amount, step, mode?)` is the same rounding on its own, for an amount that does not
+come from a quote – a refund paid out in cash, for example: `roundToStep(back.total, 5)`.
+
 ## The quote
 
 ```ts
@@ -318,6 +343,8 @@ interface Quote {
   taxTotal: number;
   total: number;           // what the customer pays
   taxes: { rate: number; net: number; tax: number }[];
+  payable?: number;        // only with `cashRounding`: the total as it is paid in cash
+  rounding?: number;       // only with `cashRounding`: payable - total
 }
 ```
 
@@ -509,6 +536,10 @@ Which of the two is right is a question for the shop's terms, not for the engine
   not one slot with `count: 2`: every matching line fills the first of them.
 - `refund` knows the units of a line as equal: it cannot say which of three espressi was the free
   one. It also does not remember earlier refunds; `returnedBefore` comes from the order.
+- `cashRounding` rounds one total. It does not know how a customer pays, and it does not make
+  rounded refunds add up: two partial refunds, each rounded to five cents, can differ from the
+  rounded payment by a few cents. Whether cash is rounded at all, and to which side, is a rule
+  of the country, not of this package.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
