@@ -484,6 +484,162 @@ describe('sets with slots', () => {
     assertAddsUp(quote);
   });
 
+  describe('a slot with a count', () => {
+    const slaw: CartLine = { sku: 'slaw', unitPrice: 200, quantity: 1, tags: ['side'] };
+    const twoSides: Rule = {
+      id: 'plate',
+      kind: 'bundleSlots',
+      slots: [{ tags: ['main'] }, { tags: ['side'], count: 2 }],
+      price: 1100,
+    };
+
+    test('takes that many units of the slot for one set', () => {
+      const quote = price([burger, { ...fries, quantity: 2 }], [twoSides], { at });
+      // 800 + 2 x 300 for 11.00: 3.00 off, spread by amount.
+      assert.equal(quote.total, 1100);
+      assert.deepEqual(off(quote), [171, 129]);
+      assert.deepEqual(quote.rules, [{ ruleId: 'plate', status: 'applied', amount: 300 }]);
+      assertAddsUp(quote);
+    });
+
+    test('the units can come from two lines', () => {
+      const quote = price([burger, fries, slaw], [{ ...twoSides, price: 1000 }], { at });
+      assert.equal(quote.total, 1000);
+      assert.deepEqual(off(quote), [185, 69, 46]);
+      assertAddsUp(quote);
+    });
+
+    test('fewer units than the count means no set', () => {
+      const quote = price([{ ...burger, quantity: 3 }, fries], [twoSides], { at });
+      assert.deepEqual(quote.rules, [{ ruleId: 'plate', status: 'noEffect', amount: 0 }]);
+      assert.equal(quote.discountTotal, 0);
+    });
+
+    test('the count decides how many sets a slot holds', () => {
+      const cart = [{ ...burger, quantity: 4 }, { ...fries, quantity: 5 }];
+      const quote = price(cart, [twoSides], { at });
+      // Five sides are two sets; two burgers and one side keep their price.
+      assert.equal(quote.discountTotal, 2 * 300);
+      assert.equal(quote.total, 2 * 1100 + 2 * 800 + 300);
+      assertAddsUp(quote);
+    });
+
+    test('the dearest units of the slot go first, across lines', () => {
+      const cart = [{ ...burger, quantity: 2 }, fries, { ...slaw, quantity: 3 }];
+      const quote = price(cart, [{ ...twoSides, price: 1150 }], { at });
+      // First set 800 + 300 + 200 = 13.00. The second would be 800 + 200 + 200 = 12.00,
+      // which is still more than 11.50, so it is made as well.
+      assert.equal(quote.discountTotal, 150 + 50);
+      assert.equal(quote.lines[1]?.discount, Math.floor((200 * 300) / 2500));
+      assertAddsUp(quote);
+    });
+
+    test('a set that takes cheaper units and is not worth the price is not made', () => {
+      const cart = [{ ...burger, quantity: 2 }, fries, { ...slaw, quantity: 3 }];
+      const quote = price(cart, [{ ...twoSides, price: 1200 }], { at });
+      // The second set would be exactly 12.00.
+      assert.equal(quote.discountTotal, 100);
+      assert.deepEqual(off(quote), [62, 23, 15]);
+      assertAddsUp(quote);
+    });
+
+    test('count 1 is a slot without a count', () => {
+      const counted: Rule = {
+        ...menu,
+        slots: [{ tags: ['main'], count: 1 }, { tags: ['side'], count: 1 }, { tags: ['drink'] }],
+      };
+      const cart = [{ ...burger, quantity: 3 }, { ...fries, quantity: 2 }, { ...cola, quantity: 5 }];
+      assert.deepEqual(price(cart, [counted], { at }).lines, price(cart, [menu], { at }).lines);
+    });
+
+    test('several slots can have a count', () => {
+      const party: Rule = {
+        id: 'party',
+        kind: 'bundleSlots',
+        slots: [{ tags: ['main'], count: 2 }, { tags: ['side'], count: 3 }, { tags: ['drink'], count: 2 }],
+        price: 2500,
+      };
+      const cart = [{ ...burger, quantity: 5 }, { ...fries, quantity: 7 }, { ...cola, quantity: 4 }];
+      const quote = price(cart, [party], { at });
+      // 2 x 800 + 3 x 300 + 2 x 250 = 30.00 per set; mains, sides and drinks all allow two.
+      assert.equal(quote.discountTotal, 2 * 500);
+      assert.equal(quote.total, 2 * 2500 + 800 + 300);
+      assertAddsUp(quote);
+    });
+
+    test('works on what earlier rules left, also when a unit is not a whole amount', () => {
+      const cart = [burger, { ...fries, unitPrice: 335, quantity: 3 }];
+      const tenOff: Rule = { id: 'ten', kind: 'percentOff', rate: 1000, target: { tags: ['side'] }, priority: 1 };
+      // 1005 - 101 = 904 for three sides, so two of them are 602.67 and a set 1402.67.
+      const quote = price(cart, [tenOff, { ...twoSides, price: 1402 }], { at });
+      assert.equal(quote.rules[1]?.amount, 1);
+      assertAddsUp(quote);
+      const dearer = price(cart, [tenOff, { ...twoSides, price: 1403 }], { at });
+      assert.equal(dearer.rules[1]?.status, 'noEffect');
+    });
+
+    test('large quantities are taken in runs', () => {
+      const many = 1_000_000;
+      const cart = [{ ...burger, quantity: many }, { ...fries, quantity: 2 * many + 1 }];
+      const quote = price(cart, [twoSides], { at });
+      assert.equal(quote.total, many * 1100 + 300);
+      assertAddsUp(quote);
+    });
+
+    test('runs give what making the sets one by one gives', () => {
+      // A small generator with a fixed seed, so a failure can be repeated.
+      let seed = 20261224;
+      const random = (below: number): number => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return Math.floor((seed / 2147483648) * below);
+      };
+      const tags = ['main', 'side', 'drink'];
+      for (let round = 0; round < 300; round++) {
+        const cart: CartLine[] = Array.from({ length: 1 + random(7) }, (_, i) => ({
+          sku: `item-${i}`,
+          unitPrice: 100 + 50 * random(12),
+          quantity: 1 + random(6),
+          tags: [tags[random(3)] ?? 'main'],
+        }));
+        const counts = [1 + random(2), 1 + random(3), 1 + random(2)];
+        const setPrice = 400 + 100 * random(20);
+        const rule: Rule = {
+          id: 'set',
+          kind: 'bundleSlots',
+          slots: tags.map((tag, i) => ({ tags: [tag], count: counts[i] ?? 1 })),
+          price: setPrice,
+        };
+
+        // One by one: every unit on its own, dearest first in each slot.
+        const units = tags.map((tag) =>
+          cart
+            .filter((line) => line.tags?.includes(tag))
+            .flatMap((line) => Array.from({ length: line.quantity }, () => line.unitPrice))
+            .sort((a, b) => b - a),
+        );
+        let expected = 0;
+        for (;;) {
+          const taken = units.map((slot, i) => slot.splice(0, counts[i] ?? 1));
+          if (taken.some((slot, i) => slot.length < (counts[i] ?? 1))) break;
+          const worth = taken.flat().reduce((sum, amount) => sum + amount, 0);
+          if (worth <= setPrice) break;
+          expected += worth - setPrice;
+        }
+
+        const quote = price(cart, [rule], { at });
+        assert.equal(quote.discountTotal, expected, JSON.stringify({ cart, counts, setPrice }));
+        assertAddsUp(quote);
+      }
+    });
+
+    test('throws for a count that is not a whole number of at least 1', () => {
+      for (const count of [0, -1, 1.5, '2']) {
+        const rule = { ...twoSides, slots: [{ tags: ['main'] }, { tags: ['side'], count }] };
+        assert.throws(() => price([burger], [rule as unknown as Rule], { at }), PricingError);
+      }
+    });
+  });
+
   test('throws for fewer than two slots, a slot that names nothing or a price with a fraction', () => {
     const main = { tags: ['main'] };
     const broken = [
