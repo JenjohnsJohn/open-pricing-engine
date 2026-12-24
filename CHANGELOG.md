@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.16.0 – 2026-12-24
+
+- A rule can have `hours`: the times of the week it is on, for an offer that comes back ("happy
+  hour, Monday to Friday from 17:00 to 19:00" is `{ days: [1, 2, 3, 4, 5], from: '17:00',
+  until: '19:00' }`). Days are 1 (Monday) to 7 (Sunday); `from` counts, `until` does not. A window
+  without `days` is for every day, without `from` it starts at midnight, without `until` it runs
+  to the end of the day. An `until` that is not after `from` is on the next day, and the window
+  belongs to the day it starts on.
+- Option `timeZone` (an IANA name, default `UTC`): the zone the hours are read in. The runtime's
+  time zone data is used, so daylight saving time is followed. A name the runtime does not know
+  throws a `PricingError`.
+- Outside its hours a rule reports `notValidNow`, as outside `validFrom` / `validUntil`. With
+  both, both have to hold.
+- `validateRules` and the JSON Schema know the field. `price` throws a `PricingError` for hours
+  it cannot read. New type `WeekHours`. Rules without `hours` are priced as before.
+
 ## 0.15.0 – 2026-12-24
 
 - Option `cashRounding: { step, mode? }` for a payment in cash where the smallest coin is larger
