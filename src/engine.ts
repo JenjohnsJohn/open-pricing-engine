@@ -8,6 +8,7 @@ import {
   roundToStep,
   type Minor,
 } from './money.js';
+import { checkHours, inHours, localTime, type LocalTime } from './hours.js';
 import type {
   BundlePriceRule,
   BundleSlotsRule,
@@ -73,6 +74,11 @@ export function price(
   });
 
   checkRules(rules);
+  // The clock on the wall is only read when something asks for it.
+  const local =
+    options.timeZone !== undefined || rules.some((rule) => rule.hours !== undefined)
+      ? localTime(at, options.timeZone ?? 'UTC')
+      : undefined;
   const ordered = rules
     .map((rule, index) => ({ rule, index }))
     .sort((a, b) => (b.rule.priority ?? 0) - (a.rule.priority ?? 0) || a.index - b.index)
@@ -93,7 +99,7 @@ export function price(
   };
 
   for (const rule of ordered.filter(isLineRule)) {
-    if (!validAt(rule, at)) {
+    if (!validAt(rule, at, local)) {
       record(rule, 'notValidNow');
       continue;
     }
@@ -148,7 +154,7 @@ export function price(
   let cartChanged = false;
   let cartClosed = false;
   for (const rule of ordered.filter(isCartRule)) {
-    if (!validAt(rule, at)) {
+    if (!validAt(rule, at, local)) {
       record(rule, 'notValidNow');
       continue;
     }
@@ -677,10 +683,11 @@ function matches(target: Target | undefined, line: CartLine): boolean {
   return tags?.some((tag) => line.tags?.includes(tag) === true) === true;
 }
 
-function validAt(rule: Rule, at: Date): boolean {
+function validAt(rule: Rule, at: Date, local: LocalTime | undefined): boolean {
   const time = at.getTime();
   if (rule.validFrom !== undefined && time < Date.parse(rule.validFrom)) return false;
   if (rule.validUntil !== undefined && time >= Date.parse(rule.validUntil)) return false;
+  if (rule.hours !== undefined && local !== undefined && !inHours(rule.hours, local)) return false;
   return true;
 }
 
@@ -713,6 +720,7 @@ function checkRules(rules: readonly Rule[]): void {
       }
     }
     if (rule.maxDiscount !== undefined) assertWhole(rule.maxDiscount, `${name}: maxDiscount`, 1);
+    if (rule.hours !== undefined) checkHours(rule.hours, name);
     switch (rule.kind) {
       case 'percentOff':
       case 'cartPercentOff':
