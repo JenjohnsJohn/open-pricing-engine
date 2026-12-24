@@ -96,38 +96,50 @@ const target: Field = {
   schema: objectSchema(targetFields, []),
 };
 
-/** A target that names something: without a sku or a tag every line would be a gift. */
-const gift: Field = {
+/**
+ * An object like a target that has to name something: without a sku or a tag
+ * every line would be a gift, or fill a slot.
+ */
+const naming = (fields: Record<string, Field>): Field => ({
   check: (value, path, issues) => {
+    if (!isRecord(value)) {
+      issues.push({ path, message: 'must be an object with skus, tags or both' });
+      return;
+    }
     const before = issues.length;
-    target.check(value, path, issues);
-    if (issues.length > before || !isRecord(value)) return;
+    checkKeys(value, path, fields, [], issues);
+    if (issues.length > before) return;
     const names = (list: unknown): number => (Array.isArray(list) ? list.length : 0);
     if (names(value['skus']) + names(value['tags']) === 0) {
       issues.push({ path, message: 'must name at least one sku or tag' });
     }
   },
   schema: {
-    ...target.schema,
+    ...objectSchema(fields, []),
     anyOf: (['skus', 'tags'] as const).map((list) => ({
       required: [list],
       properties: { [list]: { type: 'array', minItems: 1 } },
     })),
   },
-};
+});
 
-/** The slots of a set: at least two, and each has to name something, as a gift does. */
+const gift = naming(targetFields);
+
+/** A slot of a set: what a gift has, and how many units of it one set takes. */
+const slot = naming({ ...targetFields, count: whole(1) });
+
+/** The slots of a set: at least two. */
 const slots: Field = {
   check: (value, path, issues) => {
     if (!Array.isArray(value) || value.length < 2) {
       issues.push({ path, message: 'must be a list with at least two slots' });
       return;
     }
-    value.forEach((slot, index) => {
-      gift.check(slot, `${path}[${index}]`, issues);
+    value.forEach((item, index) => {
+      slot.check(item, `${path}[${index}]`, issues);
     });
   },
-  schema: { type: 'array', minItems: 2, items: gift.schema },
+  schema: { type: 'array', minItems: 2, items: slot.schema },
 };
 
 const tierFields: Record<string, Field> = { minQuantity: whole(1), unitPrice: whole(0) };
