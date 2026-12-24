@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.0 – 2026-12-24
+
+- Option `cashRounding: { step, mode? }` for a payment in cash where the smallest coin is larger
+  than the smallest unit. The quote then also has `payable`, the total as a multiple of `step`
+  (11.22 is 11.20 at step 5), and `rounding`, the difference `payable - total`. `mode` is
+  `'nearest'` (default; halfway goes up), `'down'` or `'up'`.
+- Lines, tax, rule outcomes and `total` are the same with and without the option; the rounding
+  belongs to no line and no tax rate. Without the option a quote has neither field.
+- `roundToStep(amount, step, mode?)` is exported for amounts that do not come from a quote, such
+  as a refund paid out in cash.
+- New types: `CashRounding`, `StepRounding`. A step that is not a whole number of at least 1, or
+  an unknown mode, throws a `PricingError`.
+
 ## 0.14.0 – 2026-12-24
 
 - A slot of `bundleSlots` can have a `count`: the units of the slot that one set takes ("one main
