@@ -32,6 +32,15 @@ interface RuleBase {
   validFrom?: string;
   /** ISO 8601 instant at which the rule ends (exclusive). */
   validUntil?: string;
+  /**
+   * Times of the week the rule is on, for an offer that comes back ("happy
+   * hour, Monday to Friday from 17:00 to 19:00"). The rule applies when the
+   * pricing moment is inside one of the windows, read as a clock on the wall
+   * in `PriceOptions.timeZone` shows it. Outside of them its outcome is
+   * `notValidNow`, as outside `validFrom` / `validUntil`; with both, both
+   * have to hold.
+   */
+  hours?: readonly WeekHours[];
   target?: Target;
   /**
    * The most this rule takes off one cart, at least 1 ("20 % off, at most
@@ -40,6 +49,20 @@ interface RuleBase {
    * would have taken off each of them.
    */
   maxDiscount?: Minor;
+}
+
+/** One window of `hours`. A window without `days` is for every day. */
+export interface WeekHours {
+  /** The days the window starts on: 1 is Monday, 7 is Sunday. Default: every day. */
+  days?: readonly number[];
+  /** When it starts, as `HH:MM` from 00:00 to 23:59; that minute counts. Default: midnight. */
+  from?: string;
+  /**
+   * When it ends, as `HH:MM`; that minute does not count. Default: the end of
+   * the day. An end that is not after `from` is on the next day: Friday from
+   * 22:00 until 02:00 ends on Saturday morning, and is still Friday's window.
+   */
+  until?: string;
 }
 
 /** A share off the line: 1000 basis points are 10 % off. */
@@ -178,6 +201,12 @@ export interface PriceOptions {
   /** The moment the cart is priced at; decides which rules are valid. Default: now. */
   at?: Date;
   /**
+   * The time zone the `hours` of a rule are read in: an IANA name such as
+   * `Europe/Berlin`. Default `UTC`. It changes nothing for `validFrom` and
+   * `validUntil`, which are instants.
+   */
+  timeZone?: string;
+  /**
    * `exclusive`: prices are net and tax is added. `inclusive`: prices already
    * contain tax and the tax part is worked out of them. Default `exclusive`.
    */
@@ -229,7 +258,7 @@ export interface QuoteLine {
 export type RuleStatus =
   /** The rule took something off; `amount` says how much in total. */
   | 'applied'
-  /** The pricing moment is outside `validFrom` / `validUntil`. */
+  /** The pricing moment is outside `validFrom` / `validUntil`, or outside the rule's `hours`. */
   | 'notValidNow'
   /** No line matches the target, or the rule would not lower any matching line. */
   | 'noEffect'

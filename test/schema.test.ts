@@ -28,6 +28,10 @@ function fits(schema: JsonSchema, value: unknown): boolean {
         return typeof value !== 'number' || value <= (arg as number);
       case 'minLength':
         return typeof value !== 'string' || value.length >= (arg as number);
+      case 'pattern':
+        return typeof value !== 'string' || new RegExp(arg as string).test(value);
+      case 'minProperties':
+        return !isRecord(value) || Object.keys(value).length >= (arg as number);
       case 'minItems':
         return !Array.isArray(value) || value.length >= (arg as number);
       case 'items':
@@ -86,6 +90,7 @@ const everyKind: Rule[] = [
     exclusive: true,
     validFrom: '2026-01-01T00:00:00Z',
     validUntil: '2027-01-01T00:00:00Z',
+    hours: [{ days: [1, 2, 3, 4, 5], from: '17:00', until: '19:00' }, { days: [7] }, { from: '23:59' }],
     target: { skus: ['coffee'], tags: ['drinks'] },
     maxDiscount: 5000,
   },
@@ -126,6 +131,22 @@ const mistakes: Record<string, unknown> = {
   'exclusive as text': [{ id: 'a', kind: 'percentOff', rate: 1000, exclusive: 'yes' }],
   'a date that is not text': [{ id: 'a', kind: 'percentOff', rate: 1000, validFrom: 20260101 }],
   'an empty date': [{ id: 'a', kind: 'percentOff', rate: 1000, validUntil: '' }],
+  'hours that are not a list': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: { days: [1] } }],
+  'hours without a window': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [] }],
+  'a window that says nothing': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [{}] }],
+  'a window with an unknown field': [
+    { id: 'a', kind: 'percentOff', rate: 1000, hours: [{ day: [1] }] },
+  ],
+  'a day 0': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [{ days: [0] }] }],
+  'a day 8': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [{ days: [8] }] }],
+  'no day in days': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [{ days: [] }] }],
+  'a day by its name': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [{ days: ['Mon'] }] }],
+  'a time with one digit': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [{ from: '9:00' }] }],
+  'the time 24:00': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [{ until: '24:00' }] }],
+  'a time with seconds': [
+    { id: 'a', kind: 'percentOff', rate: 1000, hours: [{ from: '17:00:00' }] },
+  ],
+  'a time as a number': [{ id: 'a', kind: 'percentOff', rate: 1000, hours: [{ from: 1700 }] }],
   'a target that is a list': [{ id: 'a', kind: 'percentOff', rate: 1000, target: ['coffee'] }],
   'a target with an unknown field': [
     { id: 'a', kind: 'percentOff', rate: 1000, target: { sku: ['coffee'] } },

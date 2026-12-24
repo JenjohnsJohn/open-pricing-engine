@@ -77,6 +77,7 @@ Every rule also takes:
 - `priority` – higher goes first; equal priorities keep the order of the array.
 - `exclusive` – the rule does not combine with others of its level (see below).
 - `validFrom` / `validUntil` – ISO 8601 instants; the start counts, the end does not.
+- `hours` – the times of the week the rule is on (see [Hours of the week](#hours-of-the-week)).
 - `maxDiscount` – the most the rule takes off one cart, in minor units ("20 % off, at most 50.00";
   see [A cap on a rule](#a-cap-on-a-rule)).
 
@@ -272,11 +273,58 @@ how much a cart can save through sets, on a cart rule it is one more upper limit
 or `rate`. It says nothing about when a rule applies – `minAmount`, dates and `exclusive` work as
 before, and the rules after a capped one work on what it left.
 
+### Hours of the week
+
+`validFrom` and `validUntil` say when an offer starts and ends. `hours` is for the offer that
+comes back every week:
+
+```ts
+{
+  id: 'happy-hour',
+  kind: 'percentOff',
+  rate: 2000,
+  target: { tags: ['drinks'] },
+  hours: [
+    { days: [1, 2, 3, 4, 5], from: '17:00', until: '19:00' }, // Monday to Friday
+    { days: [6], from: '15:00', until: '18:00' },             // Saturday
+  ],
+}
+```
+
+The rule is on when the pricing moment is inside one of the windows. Days are numbers, 1 for
+Monday to 7 for Sunday; times are `HH:MM` from 00:00 to 23:59. `from` counts and `until` does not,
+so 17:00 to 19:00 is on at 18:59 and off at 19:00. A window can leave things out:
+
+| Window | Is on |
+| --- | --- |
+| `{ days: [7] }` | all of Sunday |
+| `{ from: '12:00', until: '14:00' }` | every day at lunch |
+| `{ days: [1], from: '18:00' }` | Monday from 18:00 to the end of the day |
+| `{ until: '06:00' }` | every day from midnight to 06:00 |
+| `{ days: [5], from: '22:00', until: '02:00' }` | Friday 22:00 to Saturday 02:00 |
+
+The last one ends before it starts, so its end is on the next day. Such a window belongs to the
+day it starts on: Friday's night is on at 01:00 on Saturday and off at 01:00 on Friday. A window
+with the same `from` and `until` is 24 hours from that time.
+
+The hours are read as a clock on the wall shows them, in the time zone of the option `timeZone`
+– an IANA name such as `Europe/Berlin`; without the option it is UTC. A shop passes its own zone,
+not the customer's:
+
+```ts
+price(lines, rules, { at: new Date(), timeZone: 'Europe/Berlin' });
+```
+
+Outside its hours a rule reports `notValidNow` and takes nothing off, exactly as outside its
+dates; a rule with dates and hours needs both. Nothing else changes for it: an `exclusive` rule
+that is off blocks nothing.
+
 ## Options
 
 ```ts
 price(lines, rules, {
   at: new Date('2026-12-21T09:00:00+01:00'), // the pricing moment; default: now
+  timeZone: 'Europe/Berlin',                 // where the `hours` of a rule are read; default 'UTC'
   taxMode: 'inclusive',                      // 'exclusive' (default) | 'inclusive'
   taxRounding: 'rate',                       // 'line' (default) | 'rate'
   defaultTaxRate: 1900,                      // for lines without a taxRate; default 0
@@ -515,6 +563,12 @@ Which of the two is right is a question for the shop's terms, not for the engine
   them. That answer never needs the rules again, never turns negative and adds up to the total.
   Undoing an offer is a second pricing of the kept cart, which `price` already does; the engine
   does not pick between the two.
+- **Hours are wall-clock time in one zone per call.** A happy hour is a promise about the clock
+  in the shop, so `hours` are not instants and carry no offset; the zone comes with the call and
+  the runtime's time zone data follows daylight saving time. The default is UTC, not the zone of
+  the machine, because a quote must not depend on where the server happens to run.
+- **A night belongs to the day it starts on.** "Friday 22:00 to 02:00" is what a rule sheet says,
+  so the engine reads it that way and no rule has to be split at midnight.
 - **No currency field.** The engine never converts or formats; it works in the minor units of
   whatever one currency the cart is in.
 - **An unknown field is an error.** A mistyped `minAmount` would otherwise be dropped silently
@@ -540,6 +594,10 @@ Which of the two is right is a question for the shop's terms, not for the engine
   rounded refunds add up: two partial refunds, each rounded to five cents, can differ from the
   rounded payment by a few cents. Whether cash is rounded at all, and to which side, is a rule
   of the country, not of this package.
+- `hours` know the week, not the calendar: no public holidays, no "first Monday of the month", no
+  exceptions for single dates. Use `validFrom` / `validUntil` for a date, or pass only the rules
+  that are on. When the clocks change, a local time that is skipped never comes and one that
+  comes twice is on both times.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap

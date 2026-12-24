@@ -23,6 +23,7 @@ describe('validateRules', () => {
         exclusive: true,
         validFrom: '2026-01-01T00:00:00Z',
         validUntil: '2027-01-01T00:00:00Z',
+        hours: [{ days: [1, 5], from: '17:00', until: '19:00' }],
         target: { skus: ['coffee'], tags: ['drinks'] },
         maxDiscount: 5000,
       },
