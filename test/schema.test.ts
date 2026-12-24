@@ -97,7 +97,7 @@ const everyKind: Rule[] = [
   {
     id: 'k',
     kind: 'bundleSlots',
-    slots: [{ tags: ['main'] }, { skus: ['fries'], tags: ['side'] }],
+    slots: [{ tags: ['main'] }, { skus: ['fries'], tags: ['side'], count: 2 }],
     price: 1000,
   },
   { id: 'g', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'], tags: ['gifts'] } },
@@ -158,6 +158,31 @@ const mistakes: Record<string, unknown> = {
   ],
   'a slot with an unknown field': [
     { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { tag: ['side'] }], price: 1000 },
+  ],
+  'a slot that takes no unit': [
+    {
+      id: 'a',
+      kind: 'bundleSlots',
+      slots: [{ tags: ['main'] }, { tags: ['side'], count: 0 }],
+      price: 1000,
+    },
+  ],
+  'a slot with a count as text': [
+    {
+      id: 'a',
+      kind: 'bundleSlots',
+      slots: [{ tags: ['main'] }, { tags: ['side'], count: '2' }],
+      price: 1000,
+    },
+  ],
+  'a slot with nothing but a count': [
+    { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { count: 2 }], price: 1000 },
+  ],
+  'a count on a gift': [
+    { id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'], count: 2 } },
+  ],
+  'a count on a target': [
+    { id: 'a', kind: 'percentOff', rate: 1000, target: { tags: ['side'], count: 2 } },
   ],
   'a set without a price': [
     { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { tags: ['side'] }] },

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0 – 2026-12-24
+
+- A slot of `bundleSlots` can have a `count`: the units of the slot that one set takes ("one main
+  and two sides for 10.00" is `{ tags: ['side'], count: 2 }`). The units can come from different
+  lines, the dearest of the slot first, and the slot holds a set for every full `count` of its
+  units. A set is still only made while its units cost more than the price. Without `count` a
+  slot takes one unit, as before.
+- `validateRules` and the JSON Schema know the field: a whole number of at least 1, on a slot
+  only. `price` throws a `PricingError` for anything else.
+- New type `Slot` (a `Target` with `count`); `BundleSlotsRule.slots` is a list of them. Rules
+  written for 0.13.0 are priced as before.
+
 ## 0.13.0 – 2026-12-23
 
 - `refund(quote, returned)`: what a customer gets back for returned units of a priced cart. A

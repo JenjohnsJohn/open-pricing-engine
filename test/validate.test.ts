@@ -227,6 +227,39 @@ describe('validateRules', () => {
     assert.equal(price([{ sku: 'tea', unitPrice: 200, quantity: 1 }], rules).total, 200);
   });
 
+  test('bundleSlots: a slot can have a count', () => {
+    const withCount = (count: unknown): unknown[] => [
+      { id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { tags: ['side'], count }], price: 1000 },
+    ];
+    assert.deepEqual(validateRules(withCount(2)), []);
+    assert.deepEqual(validateRules(withCount(1)), []);
+    for (const count of [0, -2, 1.5, '2', null]) {
+      assert.deepEqual(validateRules(withCount(count)), [
+        { path: 'rules[0].slots[1].count', message: 'must be a whole number of at least 1' },
+      ]);
+    }
+    // The count does not name anything: the slot still needs a sku or a tag.
+    assert.deepEqual(
+      validateRules([{ id: 'a', kind: 'bundleSlots', slots: [{ tags: ['main'] }, { count: 2 }], price: 1000 }]),
+      [{ path: 'rules[0].slots[1]', message: 'must name at least one sku or tag' }],
+    );
+    // Only a slot has one.
+    assert.deepEqual(
+      paths([
+        { id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'], count: 2 } },
+        { id: 'b', kind: 'percentOff', rate: 1000, target: { tags: ['side'], count: 2 } },
+      ]),
+      ['rules[0].gift.count', 'rules[1].target.count'],
+    );
+    // What validateRules takes, price takes.
+    const rules = parseRules(withCount(2));
+    const cart = [
+      { sku: 'burger', unitPrice: 800, quantity: 1, tags: ['main'] },
+      { sku: 'fries', unitPrice: 300, quantity: 2, tags: ['side'] },
+    ];
+    assert.equal(price(cart, rules).total, 1000);
+  });
+
   test('giftFromAmount: the amount, free and the gift are checked', () => {
     const mug = { skus: ['mug'] };
     assert.deepEqual(paths([{ id: 'a', kind: 'giftFromAmount', minAmount: 0, free: 0, gift: mug }]), [
