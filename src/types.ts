@@ -191,18 +191,29 @@ export interface GiftFromAmountRule extends RuleBase {
   rate?: BasisPoints;
 }
 
-/** A share off the targeted lines together, from a minimum amount on. */
-export interface CartPercentOffRule extends RuleBase {
+/** What a cart rule can ask of the lines it targets before it applies. */
+interface CartMinimum {
+  /** What the targeted lines cost together when the rule runs, at least. */
+  minAmount?: Minor;
+  /**
+   * The units on the targeted lines together, at least 1 ("any six bottles,
+   * 10 % off" is minQuantity 6 with the bottles as `target`). Units are
+   * counted whatever they cost, also the ones an earlier rule made free.
+   * With `minAmount` too, both have to be reached.
+   */
+  minQuantity?: number;
+}
+
+/** A share off the targeted lines together, from a minimum amount or a number of units on. */
+export interface CartPercentOffRule extends RuleBase, CartMinimum {
   kind: 'cartPercentOff';
   rate: BasisPoints;
-  minAmount?: Minor;
 }
 
 /** A fixed amount off the targeted lines together, spread over them by their amounts. */
-export interface CartAmountOffRule extends RuleBase {
+export interface CartAmountOffRule extends RuleBase, CartMinimum {
   kind: 'cartAmountOff';
   amount: Minor;
-  minAmount?: Minor;
 }
 
 export type LineRule =
@@ -283,7 +294,10 @@ export type RuleStatus =
   | 'notValidNow'
   /** No line matches the target, or the rule would not lower any matching line. */
   | 'noEffect'
-  /** A cart rule or a `giftFromAmount` rule whose `minAmount` was not reached. */
+  /**
+   * A cart rule or a `giftFromAmount` rule whose `minAmount` was not reached,
+   * or a cart rule whose `minQuantity` was not.
+   */
   | 'belowMinimum'
   /** Left out because of an exclusive rule. */
   | 'blocked';
@@ -306,8 +320,10 @@ export interface RuleOutcome {
   status: RuleStatus;
   amount: Minor;
   /**
-   * Only with `belowMinimum`: what the lines the rule counts are short of its
-   * `minAmount`, at least 1. It is the difference at the moment the rule ran,
+   * Only with `belowMinimum`, when the amount was not reached: what the lines
+   * the rule counts are short of its `minAmount`, at least 1. A cart rule that
+   * is only short of its `minQuantity` has `next` instead, and one that is
+   * short of both has both. It is the difference at the moment the rule ran,
    * so after the rules before it. That is enough for "4.20 more and you save
    * 5.00"; whether a certain item closes the gap is answered by pricing the
    * cart with it, since other rules may lower that item too.
@@ -319,6 +335,9 @@ export interface RuleOutcome {
    * `tieredPrice`, the next free units of `buyXGetY` and `cheapestFree`, the
    * next group of `bundlePrice` and the next gift of `giftWith`. A
    * `tieredPrice` line that is on the last tier has no next step.
+   *
+   * Also with `belowMinimum` for a cart rule that did not reach its
+   * `minQuantity`: the units its lines are short of it.
    *
    * It is a count, not a promise of a lower price: a tier or a group only
    * applies while it makes the line cheaper, a gift has to be a line of the

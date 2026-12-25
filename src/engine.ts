@@ -166,8 +166,16 @@ export function price(
     const eligible = working.filter((w) => matches(rule.target, w.line));
     const base = eligible.reduce((sum, w) => sum + w.amount, 0);
     const minAmount = rule.minAmount ?? 0;
-    if (base < minAmount) {
-      recordBelow(rule, minAmount, base);
+    const units = eligible.reduce((sum, w) => sum + w.line.quantity, 0);
+    const unitsShort = (rule.minQuantity ?? 0) - units;
+    if (base < minAmount || unitsShort > 0) {
+      outcomes.push({
+        ruleId: rule.id,
+        status: 'belowMinimum',
+        amount: 0,
+        ...(base < minAmount ? { missing: minAmount - base } : {}),
+        ...(unitsShort > 0 ? { next: { units: unitsShort } } : {}),
+      });
       continue;
     }
     const off = Math.min(
@@ -807,6 +815,7 @@ function checkRules(rules: readonly Rule[]): void {
     }
     if (rule.kind === 'cartPercentOff' || rule.kind === 'cartAmountOff') {
       if (rule.minAmount !== undefined) assertWhole(rule.minAmount, `${name}: minAmount`);
+      if (rule.minQuantity !== undefined) assertWhole(rule.minQuantity, `${name}: minQuantity`, 1);
     }
   }
 }

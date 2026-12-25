@@ -85,8 +85,8 @@ example is tested like the rest.
 | `bundleSlots` | A set with slots: one unit from every slot – or `count` units – costs `price` together | `slots: [{ skus?, tags?, count? }, …]`, `price` |
 | `giftWith` | A gift with a purchase: for every `buy` units on the targeted lines, `free` units on the `gift` lines cost nothing | `buy`, `gift: { skus?, tags? }`, `free`, `rate?` |
 | `giftFromAmount` | A gift from an amount on: when the targeted lines together cost at least `minAmount`, `free` units on the `gift` lines cost nothing | `minAmount`, `gift: { skus?, tags? }`, `free`, `rate?` |
-| `cartPercentOff` | A share off the targeted lines together | `rate`, `minAmount?` |
-| `cartAmountOff` | A fixed amount off the targeted lines together | `amount`, `minAmount?` |
+| `cartPercentOff` | A share off the targeted lines together, from an amount or a number of units on | `rate`, `minAmount?`, `minQuantity?` |
+| `cartAmountOff` | A fixed amount off the targeted lines together, from an amount or a number of units on | `amount`, `minAmount?`, `minQuantity?` |
 
 Every rule also takes:
 
@@ -167,9 +167,10 @@ still stands in front of `price`.
 2. **Line rules** run in priority order. A rule works on what the earlier rules left of the line,
    so 10 % off after 1.00 off is 10 % of the reduced amount.
 3. **Cart rules** run afterwards, on the amounts the line rules left. `minAmount` is compared with
-   the sum of the targeted lines. The discount is spread over those lines in proportion to their
-   amounts; leftover cents go to the lines that lost the largest fraction, so the parts add up to
-   the discount exactly.
+   the sum of the targeted lines, `minQuantity` with their units ("any six bottles, 10 % off");
+   with both, both have to be reached. The discount is spread over those lines in proportion to
+   their amounts; leftover cents go to the lines that lost the largest fraction, so the parts add
+   up to the discount exactly.
 4. **Tax** is worked out per line from its discounted amount. With `taxMode: 'exclusive'` (default)
    prices are net and tax is added; with `'inclusive'` prices contain tax and the net part is taken
    out. Rounding is half up, per line – or once per rate with `taxRounding: 'rate'` (see
@@ -443,7 +444,7 @@ interface Quote {
   lines: QuoteLine[];      // sku, quantity, unitPrice, listAmount, adjustments, discount,
                            // taxRate, net, tax, gross
   rules: RuleOutcome[];    // one per rule: applied | notValidNow | noEffect | belowMinimum | blocked
-                           // with its amount; below a minimum also `missing`,
+                           // with its amount; below a `minAmount` also `missing`,
                            // for a rule that counts units also `next`
   listTotal: number;
   discountTotal: number;
@@ -526,6 +527,35 @@ or `noEffect`), so a rule that already gave something points at its following st
 Like `missing`, it is a count and not a promise. A tier or a group applies only while it makes
 the line cheaper, and a `maxDiscount` may be used up. Price the cart with the units added to
 show what they save.
+
+A cart rule with a `minQuantity` counts units too, and says how many are missing:
+
+```ts
+const rules: Rule[] = [
+  {
+    id: 'six-bottles',
+    kind: 'cartPercentOff',
+    rate: 1000,
+    minQuantity: 6,
+    target: { tags: ['wine'] },
+  },
+];
+const quote = price(
+  [
+    { sku: 'red', unitPrice: 900, quantity: 2, tags: ['wine'] },
+    { sku: 'white', unitPrice: 750, quantity: 3, tags: ['wine'] },
+  ],
+  rules,
+);
+
+quote.rules; // [{ ruleId: 'six-bottles', status: 'belowMinimum', amount: 0, next: { units: 1 } }]
+```
+
+"One more bottle and you save 10 %." The units are those of the lines the rule targets, counted
+together and whatever they cost: a bottle that a "3 for 2" made free is still a bottle. Here
+`next` comes with `belowMinimum`, and it has no `sku`. A rule with `minAmount` and `minQuantity`
+that is short of both reports `missing` and `next`; short of one, only that one. Once the minimum
+is reached there is no further step: twelve bottles get the same 10 % as six.
 
 Invalid input (fractions of a cent, a quantity below one, a rate above 100 %, a date that does not
 parse, the same rule id twice) throws a `PricingError` instead of producing a quote.
@@ -642,6 +672,11 @@ Which of the two is right is a question for the shop's terms, not for the engine
   so the engine reads it that way and no rule has to be split at midnight.
 - **No currency field.** The engine never converts or formats; it works in the minor units of
   whatever one currency the cart is in.
+- **A number of units is a condition of a cart rule, not a rule kind.** "Any six bottles, 10 %
+  off" needs the units of several lines counted together and a share off all of them. The rules
+  that count units together (`cheapestFree`, `bundlePrice`) give a price for a group, and
+  `tieredPrice` counts every line on its own, so neither says it. `minQuantity` sits next to
+  `minAmount` because it is the same question – is the cart big enough? – asked in units.
 - **An unknown field is an error.** A mistyped `minAmount` would otherwise be dropped silently
   and the offer would apply to every cart. `validateRules` reports fields a rule kind does not
   have instead of ignoring them.
