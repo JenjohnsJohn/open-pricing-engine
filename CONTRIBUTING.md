@@ -8,7 +8,7 @@ Thanks for looking. This is a small engine with a narrow job, so a few rules kee
 npm install
 npm test          # type-check, build, run the tests
 npm run lint      # Biome, lint rules only
-npm run example   # price the café order in example/checkout.ts
+npm run example   # price the café order in example/order.ts
 ```
 
 Node 22 or newer. There are no runtime dependencies and none should be added; the development
