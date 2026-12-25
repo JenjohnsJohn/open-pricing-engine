@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.18.0 – 2026-12-25
+
+- `minQuantity` on the two cart rules, `cartPercentOff` and `cartAmountOff`: the units the
+  targeted lines need together before the rule applies. "Any six bottles, 10 % off" is
+  `{ kind: 'cartPercentOff', rate: 1000, minQuantity: 6, target: { tags: ['wine'] } }`. Units
+  count whatever they cost, also the ones an earlier rule made free. With `minAmount` too, both
+  have to be reached.
+- A rule that is short of its `minQuantity` reports `belowMinimum` with `next: { units }`, the
+  units that are missing. Short of its `minAmount` it reports `missing`, as before; short of
+  both, both fields.
+- `validateRules` and the JSON Schema know the field on these two kinds and report it on the
+  others. `price` throws a `PricingError` for a value that is not a whole number of at least 1.
+- Rules without `minQuantity` are priced as before. Code that reads `next` only on `applied`
+  and `noEffect` outcomes sees it on `belowMinimum` now, for rules that use the new field.
+
 ## 0.17.0 – 2026-12-25
 
 - `rate` on the four rules with `free` units – `buyXGetY`, `cheapestFree`, `giftWith` and
