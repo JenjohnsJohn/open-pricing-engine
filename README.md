@@ -46,12 +46,31 @@ quote.rules;                 // [{ ruleId: '3-for-2-espresso', status: 'applied'
                              //  { ruleId: 'over-50-euro', status: 'applied', amount: 500 }]
 ```
 
-A longer order is in [`example/checkout.ts`](example/checkout.ts):
+A longer order is in [`example/order.ts`](example/order.ts): six lines and ten rules, among them
+a bundle, a gift, a second muffin at half price and a happy hour. `npm run example` prices it
+twice, on a Monday at 09:00 and at 17:30, and prints both receipts with the tax they contain, the
+amount in cash, what every rule did and a refund:
 
 ```sh
 npm install
 npm run example
 ```
+
+```text
+3 x espresso       8.40 EUR
+      3-for-2-espresso   -2.80 EUR
+      breakfast          -0.42 EUR
+      happy-hour         -1.04 EUR
+      over-50-euro       -0.32 EUR
+...
+Total 58.83 EUR (discounts 32.97 EUR)
+  contains 7 % tax: 3.59 EUR on 51.42 EUR
+  contains 19 % tax: 0.61 EUR on 3.21 EUR
+  in cash: 58.85 EUR (rounding 0.02 EUR)
+```
+
+The whole text of both receipts is in [`test/example.test.ts`](test/example.test.ts), so the
+example is tested like the rest.
 
 ## Rules
 
