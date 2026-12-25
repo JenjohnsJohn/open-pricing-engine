@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.0 – 2026-12-25
+
+- `rate` on the four rules with `free` units – `buyXGetY`, `cheapestFree`, `giftWith` and
+  `giftFromAmount`: the share that comes off those units, in basis points from 1 to 10000. "The
+  second one at half price" is `{ kind: 'buyXGetY', buy: 1, free: 1, rate: 5000 }`, "take three,
+  the cheapest at half price" is `{ kind: 'cheapestFree', groupSize: 3, free: 1, rate: 5000 }`,
+  and a gift rule with a rate gives the gift at a reduced price.
+- The units are picked as before and `next` counts the same steps. The amount is the picked
+  units' part of the line, then the rate of it, each rounded half up.
+- Without `rate` the units cost nothing, as before, and a rate of 10000 gives the same quote.
+- `validateRules` and the JSON Schema know the field on these four kinds and report it on the
+  others. `price` throws a `PricingError` for a rate that is not a whole number from 1 to 10000.
+
 ## 0.16.0 – 2026-12-24
 
 - A rule can have `hours`: the times of the week it is on, for an offer that comes back ("happy

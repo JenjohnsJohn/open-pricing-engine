@@ -88,6 +88,12 @@ export interface BuyXGetYRule extends RuleBase {
   kind: 'buyXGetY';
   buy: number;
   free: number;
+  /**
+   * The share that comes off the `free` units, 1 to 10000. Default 10000:
+   * they cost nothing. With 5000 they cost half ("the second one at half
+   * price" is buy 1, free 1, rate 5000).
+   */
+  rate?: BasisPoints;
 }
 
 /**
@@ -99,6 +105,11 @@ export interface CheapestFreeRule extends RuleBase {
   kind: 'cheapestFree';
   groupSize: number;
   free: number;
+  /**
+   * The share that comes off the `free` units, 1 to 10000. Default 10000.
+   * "Take 3, the cheapest at half price" is groupSize 3, free 1, rate 5000.
+   */
+  rate?: BasisPoints;
 }
 
 /**
@@ -151,6 +162,11 @@ export interface GiftWithRule extends RuleBase {
   /** The lines that can be the gift. Needs at least one sku or tag. */
   gift: Target;
   free: number;
+  /**
+   * The share that comes off the `free` gift units, 1 to 10000. Default
+   * 10000: the gift costs nothing. With 5000 it costs half.
+   */
+  rate?: BasisPoints;
 }
 
 /**
@@ -168,6 +184,11 @@ export interface GiftFromAmountRule extends RuleBase {
   /** The lines that can be the gift. Needs at least one sku or tag. */
   gift: Target;
   free: number;
+  /**
+   * The share that comes off the `free` gift units, 1 to 10000. Default
+   * 10000: the gift costs nothing. With 5000 it costs half.
+   */
+  rate?: BasisPoints;
 }
 
 /** A share off the targeted lines together, from a minimum amount on. */

@@ -216,6 +216,9 @@ const hours: Field = {
   },
 };
 
+/** The share off the `free` units of a rule: 0 would be a rule that does nothing. */
+const freeRate = whole(1, 10_000);
+
 /** What every rule may carry. */
 const common: Record<string, Field> = {
   id: text,
@@ -234,19 +237,22 @@ const kinds: Record<Rule['kind'], { fields: Record<string, Field>; required: str
   percentOff: { fields: { rate: whole(0, 10_000) }, required: ['rate'] },
   amountOffUnit: { fields: { amount: whole(0) }, required: ['amount'] },
   tieredPrice: { fields: { tiers }, required: ['tiers'] },
-  buyXGetY: { fields: { buy: whole(1), free: whole(1) }, required: ['buy', 'free'] },
+  buyXGetY: {
+    fields: { buy: whole(1), free: whole(1), rate: freeRate },
+    required: ['buy', 'free'],
+  },
   cheapestFree: {
-    fields: { groupSize: whole(2), free: whole(1) },
+    fields: { groupSize: whole(2), free: whole(1), rate: freeRate },
     required: ['groupSize', 'free'],
   },
   bundlePrice: { fields: { size: whole(2), price: whole(0) }, required: ['size', 'price'] },
   bundleSlots: { fields: { slots, price: whole(0) }, required: ['slots', 'price'] },
   giftWith: {
-    fields: { buy: whole(1), gift, free: whole(1) },
+    fields: { buy: whole(1), gift, free: whole(1), rate: freeRate },
     required: ['buy', 'gift', 'free'],
   },
   giftFromAmount: {
-    fields: { minAmount: whole(1), gift, free: whole(1) },
+    fields: { minAmount: whole(1), gift, free: whole(1), rate: freeRate },
     required: ['minAmount', 'gift', 'free'],
   },
   cartPercentOff: {

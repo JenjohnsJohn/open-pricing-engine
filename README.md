@@ -60,12 +60,12 @@ npm run example
 | `percentOff` | A share off each targeted line | `rate` (basis points) |
 | `amountOffUnit` | A fixed amount off every unit, never below zero | `amount` |
 | `tieredPrice` | A unit price by quantity; the highest tier reached counts | `tiers: [{ minQuantity, unitPrice }]` |
-| `buyXGetY` | For every `buy` paid units, `free` more cost nothing | `buy`, `free` |
-| `cheapestFree` | Mix and match: for every `groupSize` units on the targeted lines together, the `free` cheapest units cost nothing | `groupSize`, `free` |
+| `buyXGetY` | For every `buy` paid units, `free` more cost nothing – or less, with a `rate` | `buy`, `free`, `rate?` |
+| `cheapestFree` | Mix and match: for every `groupSize` units on the targeted lines together, the `free` cheapest units cost nothing | `groupSize`, `free`, `rate?` |
 | `bundlePrice` | A fixed price for a group: every `size` units on the targeted lines together cost `price` | `size`, `price` |
 | `bundleSlots` | A set with slots: one unit from every slot – or `count` units – costs `price` together | `slots: [{ skus?, tags?, count? }, …]`, `price` |
-| `giftWith` | A gift with a purchase: for every `buy` units on the targeted lines, `free` units on the `gift` lines cost nothing | `buy`, `gift: { skus?, tags? }`, `free` |
-| `giftFromAmount` | A gift from an amount on: when the targeted lines together cost at least `minAmount`, `free` units on the `gift` lines cost nothing | `minAmount`, `gift: { skus?, tags? }`, `free` |
+| `giftWith` | A gift with a purchase: for every `buy` units on the targeted lines, `free` units on the `gift` lines cost nothing | `buy`, `gift: { skus?, tags? }`, `free`, `rate?` |
+| `giftFromAmount` | A gift from an amount on: when the targeted lines together cost at least `minAmount`, `free` units on the `gift` lines cost nothing | `minAmount`, `gift: { skus?, tags? }`, `free`, `rate?` |
 | `cartPercentOff` | A share off the targeted lines together | `rate`, `minAmount?` |
 | `cartAmountOff` | A fixed amount off the targeted lines together | `amount`, `minAmount?` |
 
@@ -252,6 +252,47 @@ same relation to each other. Line rules and cart rules do not block one another.
 and `giftFromAmount` this is about the gift lines: an exclusive rule on the bought lines does not
 stop the gift, since the gift rule takes nothing off them. For `bundleSlots` it is about the lines
 that fill a slot: a line an exclusive rule closed cannot go into a set.
+
+### Half price instead of free
+
+The four rules with `free` units take a `rate`: the share that comes off those units, in basis
+points. Without it they cost nothing, which is a rate of 10000.
+
+```ts
+const rules: Rule[] = [
+  // The second one at half price.
+  { id: 'second-half', kind: 'buyXGetY', buy: 1, free: 1, rate: 5000 },
+  // Take three pastries, the cheapest at half price.
+  {
+    id: 'pastries',
+    kind: 'cheapestFree',
+    groupSize: 3,
+    free: 1,
+    rate: 5000,
+    target: { tags: ['pastry'] },
+  },
+  // Two bags of beans, and a mug is 25 % off.
+  {
+    id: 'mug',
+    kind: 'giftWith',
+    buy: 2,
+    free: 1,
+    rate: 2500,
+    target: { skus: ['beans'] },
+    gift: { skus: ['mug'] },
+  },
+];
+
+price([{ sku: 'coffee', unitPrice: 350, quantity: 2 }], rules).lines[0]?.adjustments;
+// [{ ruleId: 'second-half', amount: 175 }]
+```
+
+Nothing else about the rule changes. The same units are picked as without a rate – the cheapest
+of a `cheapestFree` count, the cheapest gift units – and `next` counts the same steps. The amount
+is the picked units' part of the line as the rules before left it, then the rate of that, each
+rounded half up; a rate of 10000 gives exactly what the rule gives without one. `rate` is a
+whole number from 1 to 10000. The other kinds do not take the field: a share off whole lines is
+`percentOff`, and a group at a reduced price is `bundlePrice`.
 
 ### A cap on a rule
 
@@ -555,6 +596,10 @@ Which of the two is right is a question for the shop's terms, not for the engine
   when the side slot comes first. Trying every way to spread such lines over the slots could find
   one more set now and then, but nobody could predict the quote from the rule. To let a line fill
   either slot, decide its slot before pricing and tag it accordingly.
+- **A rate goes on the units that would be free.** "The cheapest at half price" reduces the
+  cheapest unit of the count and "the second at half price" one unit of the line, so a rule with a
+  rate never gives more than the same rule without one. An offer that reduces the dearest unit
+  instead is not covered.
 - **A cap is per rule and per cart, never per line or unit.** "At most 50.00 off" is a promise
   about the order, so `maxDiscount` counts everything the rule takes off in one call of `price`.
   A limit per unit is already there: `amountOffUnit` and `tieredPrice` say what one unit gets.
