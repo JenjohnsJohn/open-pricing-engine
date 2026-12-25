@@ -164,6 +164,14 @@ const mistakes: Record<string, unknown> = {
   'a group of one': [{ id: 'a', kind: 'cheapestFree', groupSize: 1, free: 1 }],
   'a bundle of one': [{ id: 'a', kind: 'bundlePrice', size: 1, price: 100 }],
   'buy nothing': [{ id: 'a', kind: 'buyXGetY', buy: 0, free: 1 }],
+  'free units with nothing off': [{ id: 'a', kind: 'buyXGetY', buy: 1, free: 1, rate: 0 }],
+  'more than all off the free units': [
+    { id: 'a', kind: 'cheapestFree', groupSize: 3, free: 1, rate: 10_001 },
+  ],
+  'a gift rate as text': [
+    { id: 'a', kind: 'giftWith', buy: 2, free: 1, rate: '5000', gift: { skus: ['mug'] } },
+  ],
+  'a rate on a bundle': [{ id: 'a', kind: 'bundlePrice', size: 3, price: 1000, rate: 5000 }],
   'a gift that names nothing': [{ id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: {} }],
   'a gift with empty lists': [
     { id: 'a', kind: 'giftWith', buy: 2, free: 1, gift: { skus: [], tags: [] } },
@@ -266,6 +274,17 @@ describe('rulesSchema', () => {
       assert.deepEqual(validateRules(withGift(gift)), []);
       assert.equal(fits(rulesSchema(), withGift(gift)), true);
     }
+  });
+
+  test('takes a rate on the rules with free units', () => {
+    const rated: unknown[] = [
+      { id: 'a', kind: 'buyXGetY', buy: 1, free: 1, rate: 5000 },
+      { id: 'b', kind: 'cheapestFree', groupSize: 3, free: 1, rate: 1 },
+      { id: 'c', kind: 'giftWith', buy: 2, free: 1, rate: 10_000, gift: { skus: ['mug'] } },
+      { id: 'd', kind: 'giftFromAmount', minAmount: 3000, free: 1, rate: 2500, gift: { tags: ['gifts'] } },
+    ];
+    assert.deepEqual(validateRules(rated), []);
+    assert.equal(fits(rulesSchema(), rated), true);
   });
 
   test('leaves the checks that compare two values to validateRules', () => {
