@@ -29,6 +29,10 @@ of the file you edit (two spaces, single quotes, 100 columns).
 - **Quotes that add up.** `assertAddsUp` in `test/engine.test.ts` states what must hold for every
   quote: adjustments sum to the line's discount, net plus tax is gross, the rule outcomes sum to
   the discount total. Call it in new engine tests.
+- **Any cart, any rules.** `test/mixed-rules.test.ts` prices carts from a generator with a fixed
+  seed under every rule kind at once and checks what holds for any quote. A new rule kind or
+  option goes into its generator (`makeRule`, `makeOptions`); the first test there fails until
+  every kind is reached.
 - **No state and no clock.** `price` is a function of its arguments. Tests pass `options.at`.
 - **Refunds that add up.** `refund` reads a quote and nothing else. Whatever changes a quote line
   has to leave this true: the refunds of all units of a line are the line's net and tax
