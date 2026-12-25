@@ -6,6 +6,7 @@ import {
   percentOf,
   PricingError,
   roundToStep,
+  type BasisPoints,
   type Minor,
 } from './money.js';
 import { checkHours, inHours, localTime, type LocalTime } from './hours.js';
@@ -131,7 +132,7 @@ export function price(
             : rule.kind === 'giftWith'
               ? giftWith(rule, working, open)
               : rule.kind === 'giftFromAmount'
-                ? freeUnits(open, rule.free)
+                ? freeUnits(open, rule.free, rule.rate)
                 : open.map((w) => lineDiscount(rule, w));
     const offs = capped(
       rule,
@@ -305,7 +306,7 @@ function taxPerRate(
  */
 function cheapestFree(rule: CheapestFreeRule, lines: readonly WorkingLine[]): Minor[] {
   const units = lines.reduce((sum, w) => sum + w.line.quantity, 0);
-  return freeUnits(lines, Math.floor(units / rule.groupSize) * rule.free);
+  return freeUnits(lines, Math.floor(units / rule.groupSize) * rule.free, rule.rate);
 }
 
 /**
@@ -322,7 +323,7 @@ function giftWith(
   gifts: readonly WorkingLine[],
 ): Minor[] {
   const bought = earning(rule, all).reduce((sum, w) => sum + w.line.quantity, 0);
-  return freeUnits(gifts, Math.floor(bought / rule.buy) * rule.free);
+  return freeUnits(gifts, Math.floor(bought / rule.buy) * rule.free, rule.rate);
 }
 
 /**
@@ -409,13 +410,14 @@ function earning(rule: GiftRule, all: readonly WorkingLine[]): WorkingLine[] {
 }
 
 /**
- * What it takes off each line when `count` units of the lines cost nothing.
+ * What it takes off each line when `count` units of the lines cost nothing,
+ * or with a `rate` that share less ("the second one at half price").
  *
  * The cheapest units go first, by what a unit costs after the earlier rules;
  * lines with the same unit amount give theirs in cart order. With more free
  * units than there are units, every line is free.
  */
-function freeUnits(lines: readonly WorkingLine[], count: number): Minor[] {
+function freeUnits(lines: readonly WorkingLine[], count: number, rate?: BasisPoints): Minor[] {
   let left = count;
   const free = lines.map(() => 0);
   const cheapestFirst = lines
@@ -433,8 +435,18 @@ function freeUnits(lines: readonly WorkingLine[], count: number): Minor[] {
   }
   return lines.map((w, i) => {
     const freeCount = free[i] ?? 0;
-    return freeCount === 0 ? 0 : divideRounded(w.amount * freeCount, w.line.quantity);
+    return freeCount === 0 ? 0 : shareOfUnits(w, freeCount, rate);
   });
+}
+
+/**
+ * What comes off a line when `units` of its units are free, or reduced by
+ * `rate`. The units' part of the line is rounded first and the share of it
+ * second, so a rate of 100 % gives what the rule gave before it had a rate.
+ */
+function shareOfUnits(w: WorkingLine, units: number, rate: BasisPoints | undefined): Minor {
+  const amount = divideRounded(w.amount * units, w.line.quantity);
+  return rate === undefined ? amount : percentOf(amount, rate);
 }
 
 /**
@@ -645,7 +657,7 @@ function lineDiscount(
     }
     case 'buyXGetY': {
       const freeUnits = Math.floor(quantity / (rule.buy + rule.free)) * rule.free;
-      return freeUnits === 0 ? 0 : divideRounded(w.amount * freeUnits, quantity);
+      return freeUnits === 0 ? 0 : shareOfUnits(w, freeUnits, rule.rate);
     }
   }
 }
@@ -699,6 +711,13 @@ function checkCashRounding(cash: CashRounding): void {
   }
 }
 
+/** The `rate` of a rule that has `free` units: 1 to 10000, since 0 would be a rule that does nothing. */
+function checkFreeRate(rate: BasisPoints | undefined, name: string): void {
+  if (rate === undefined) return;
+  assertWhole(rate, `${name}: rate`, 1);
+  if (rate > 10_000) throw new PricingError(`${name}: rate is more than 100 %`);
+}
+
 function checkLine(line: CartLine): void {
   if (line.sku === '') throw new PricingError('a line needs a sku');
   assertWhole(line.unitPrice, `line ${line.sku}: unitPrice`);
@@ -740,6 +759,7 @@ function checkRules(rules: readonly Rule[]): void {
       case 'buyXGetY':
         assertWhole(rule.buy, `${name}: buy`, 1);
         assertWhole(rule.free, `${name}: free`, 1);
+        checkFreeRate(rule.rate, name);
         break;
       case 'cheapestFree':
         assertWhole(rule.groupSize, `${name}: groupSize`, 2);
@@ -747,6 +767,7 @@ function checkRules(rules: readonly Rule[]): void {
         if (rule.free >= rule.groupSize) {
           throw new PricingError(`${name}: free must be less than groupSize`);
         }
+        checkFreeRate(rule.rate, name);
         break;
       case 'bundlePrice':
         assertWhole(rule.size, `${name}: size`, 2);
@@ -776,6 +797,7 @@ function checkRules(rules: readonly Rule[]): void {
         if (!names(rule.gift)) {
           throw new PricingError(`${name}: gift needs at least one sku or tag`);
         }
+        checkFreeRate(rule.rate, name);
         break;
       }
       default: {
