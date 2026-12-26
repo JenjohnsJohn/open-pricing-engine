@@ -697,7 +697,10 @@ function names(target: Target | undefined): boolean {
 
 function matches(target: Target | undefined, line: CartLine): boolean {
   if (target === undefined) return true;
-  const { skus, tags } = target;
+  const { skus, tags, exceptSkus, exceptTags } = target;
+  // An exception wins over everything else the target says.
+  if (exceptSkus?.includes(line.sku) === true) return false;
+  if (exceptTags?.some((tag) => line.tags?.includes(tag) === true) === true) return false;
   if (skus === undefined && tags === undefined) return true;
   if (skus?.includes(line.sku) === true) return true;
   return tags?.some((tag) => line.tags?.includes(tag) === true) === true;
@@ -726,6 +729,20 @@ function checkFreeRate(rate: BasisPoints | undefined, name: string): void {
   if (rate > 10_000) throw new PricingError(`${name}: rate is more than 100 %`);
 }
 
+/**
+ * The exceptions of a target, a gift or a slot have to be lists. Rules can
+ * come from JSON, and a text in their place would be searched letter by
+ * letter: `exceptSkus: 'mug'` would leave out a sku `m`.
+ */
+function checkExceptions(target: Target | undefined, name: string): void {
+  for (const key of ['exceptSkus', 'exceptTags'] as const) {
+    const list: unknown = target?.[key];
+    if (list !== undefined && !Array.isArray(list)) {
+      throw new PricingError(`${name}: ${key} must be a list`);
+    }
+  }
+}
+
 function checkLine(line: CartLine): void {
   if (line.sku === '') throw new PricingError('a line needs a sku');
   assertWhole(line.unitPrice, `line ${line.sku}: unitPrice`);
@@ -748,6 +765,7 @@ function checkRules(rules: readonly Rule[]): void {
     }
     if (rule.maxDiscount !== undefined) assertWhole(rule.maxDiscount, `${name}: maxDiscount`, 1);
     if (rule.hours !== undefined) checkHours(rule.hours, name);
+    checkExceptions(rule.target, `${name}: target`);
     switch (rule.kind) {
       case 'percentOff':
       case 'cartPercentOff':
@@ -792,6 +810,7 @@ function checkRules(rules: readonly Rule[]): void {
         }
         for (const slot of slots as readonly Slot[]) {
           if (slot.count !== undefined) assertWhole(slot.count, `${name}: count of a slot`, 1);
+          checkExceptions(slot, `${name}: a slot`);
         }
         assertWhole(rule.price, `${name}: price`);
         break;
@@ -805,6 +824,7 @@ function checkRules(rules: readonly Rule[]): void {
         if (!names(rule.gift)) {
           throw new PricingError(`${name}: gift needs at least one sku or tag`);
         }
+        checkExceptions(rule.gift, `${name}: gift`);
         checkFreeRate(rule.rate, name);
         break;
       }

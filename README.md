@@ -91,8 +91,10 @@ example is tested like the rest.
 Every rule also takes:
 
 - `id` – required and unique; it is how the quote refers to the rule.
-- `target` – `{ skus?, tags? }`; a line matches when its sku is listed or it has one of the tags.
-  Without a target the rule is for every line.
+- `target` – `{ skus?, tags?, exceptSkus?, exceptTags? }`; a line matches when its sku is listed
+  or it has one of the tags, unless it is one of the exceptions (see
+  [Lines a rule leaves out](#lines-a-rule-leaves-out)). Without a target the rule is for every
+  line.
 - `priority` – higher goes first; equal priorities keep the order of the array.
 - `exclusive` – the rule does not combine with others of its level (see below).
 - `validFrom` / `validUntil` – ISO 8601 instants; the start counts, the end does not.
@@ -313,6 +315,46 @@ is the picked units' part of the line as the rules before left it, then the rate
 rounded half up; a rate of 10000 gives exactly what the rule gives without one. `rate` is a
 whole number from 1 to 10000. The other kinds do not take the field: a share off whole lines is
 `percentOff`, and a group at a reduced price is `bundlePrice`.
+
+### Lines a rule leaves out
+
+"10 % off everything" rarely means everything: not the gift cards, not the bottle deposit. A
+target can say so without listing every other product:
+
+```ts
+const rules: Rule[] = [
+  {
+    id: 'ten-off',
+    kind: 'percentOff',
+    rate: 1000,
+    target: { exceptTags: ['voucher', 'deposit'] },
+  },
+];
+const quote = price(
+  [
+    { sku: 'coffee', unitPrice: 300, quantity: 2, tags: ['drinks'] },
+    { sku: 'cake', unitPrice: 450, quantity: 1, tags: ['food'] },
+    { sku: 'gift-card', unitPrice: 2500, quantity: 1, tags: ['voucher'] },
+    { sku: 'deposit', unitPrice: 25, quantity: 2, tags: ['drinks', 'deposit'] },
+  ],
+  rules,
+);
+
+quote.lines.map((line) => line.discount); // [60, 45, 0, 0]
+quote.total;                              // 3495
+```
+
+`exceptSkus` and `exceptTags` take lines out of what the rest of the target matches: a line with
+one of these skus, or with one of these tags, is not a line of the rule. An exception wins over
+`skus` and `tags`, so `{ tags: ['drinks'], exceptTags: ['deposit'] }` is "the drinks, without
+their deposit", and a target with nothing but exceptions is for every other line.
+
+A line that is left out is not there for the rule at all. It does not count towards a
+`minAmount` or a `minQuantity`, gets no share of a cart discount, is not counted by `cheapestFree`
+or `bundlePrice` and cannot be their free or grouped unit, and an `exclusive` rule does not close
+it for later rules. The `gift` of a gift rule and the slots of `bundleSlots` take the same two
+fields ("any mug from the gift shelf, not the gold one"); they still have to name at least one sku
+or tag.
 
 ### A cap on a rule
 
@@ -677,6 +719,11 @@ Which of the two is right is a question for the shop's terms, not for the engine
   that count units together (`cheapestFree`, `bundlePrice`) give a price for a group, and
   `tieredPrice` counts every line on its own, so neither says it. `minQuantity` sits next to
   `minAmount` because it is the same question – is the cart big enough? – asked in units.
+- **An exception wins.** A line that `exceptSkus` or `exceptTags` names is out, whatever `skus`
+  and `tags` say. The other order – a listed sku beats an exception – would make "the drinks
+  without the deposit, but with this one deposit" possible, and would make every exception
+  depend on a second list. Exceptions are for the things that must never get the offer, so the
+  short list is the one that decides.
 - **An unknown field is an error.** A mistyped `minAmount` would otherwise be dropped silently
   and the offer would apply to every cart. `validateRules` reports fields a rule kind does not
   have instead of ignoring them.
@@ -687,6 +734,9 @@ Which of the two is right is a question for the shop's terms, not for the engine
   their smallest unit.
 - No customer-specific rules, usage limits per customer or coupon codes: decide which rules are
   on offer before calling `price`, and pass only those.
+- A target names lines by sku and tag, and leaves them out the same way. "Everything that is not
+  reduced already" or "every line under 5.00" is not a target; tag such lines before pricing, or
+  use `exclusive` for the first of the two.
 - `maxDiscount` is a limit for one rule in one cart. A limit over several rules together ("no
   more than 30 % off in total") or over several orders of a customer is not covered.
 - `giftFromAmount` compares amounts as the cart is priced: net amounts when prices are net,

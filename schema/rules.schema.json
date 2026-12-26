@@ -79,6 +79,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": false
@@ -174,6 +188,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": false
@@ -264,6 +292,20 @@
                 }
               },
               "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -383,6 +425,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": false
@@ -484,6 +540,20 @@
                 }
               },
               "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -595,6 +665,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": false
@@ -696,6 +780,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": false
@@ -719,6 +817,20 @@
                   }
                 },
                 "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "exceptSkus": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "exceptTags": {
                   "type": "array",
                   "items": {
                     "type": "string",
@@ -845,6 +957,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": false
@@ -870,6 +996,20 @@
                 }
               },
               "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -996,6 +1136,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": false
@@ -1021,6 +1175,20 @@
                 }
               },
               "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -1147,6 +1315,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": false
@@ -1247,6 +1429,20 @@
                 }
               },
               "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptSkus": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "exceptTags": {
                 "type": "array",
                 "items": {
                   "type": "string",
