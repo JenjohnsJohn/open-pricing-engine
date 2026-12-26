@@ -304,6 +304,7 @@ describe('rulesSchema', () => {
       ],
       [{ id: 'a', kind: 'cheapestFree', groupSize: 3, free: 3 }],
       [{ id: 'a', kind: 'percentOff', rate: 1000, validFrom: 'next week' }],
+      [{ id: 'a', kind: 'percentOff', rate: 1000, target: { skus: ['x'], exceptSkus: ['x'] } }],
     ];
     for (const input of acrossFields) {
       assert.equal(validateRules(input).length, 1);
