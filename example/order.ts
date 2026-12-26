@@ -9,7 +9,12 @@ export const cart: CartLine[] = [
   { sku: 'mug', unitPrice: 900, quantity: 1, tags: ['merch'], taxRate: 1900 },
   { sku: 'cookie', unitPrice: 250, quantity: 1, tags: ['food'], taxRate: 700 },
   { sku: 'muffin', unitPrice: 300, quantity: 2, tags: ['food'], taxRate: 700 },
+  // Paid for like anything else, but no offer of the shop is for it (see `exceptGiftCards`).
+  { sku: 'gift-card', unitPrice: 2000, quantity: 1, tags: ['voucher'], taxRate: 0 },
 ];
+
+// Everything except gift cards: they get no share of an offer and do not count towards a minimum.
+const exceptGiftCards = { exceptTags: ['voucher'] };
 
 export const rules: Rule[] = [
   { id: '3-for-2-espresso', kind: 'buyXGetY', buy: 2, free: 1, target: { skus: ['espresso'] } },
@@ -57,6 +62,7 @@ export const rules: Rule[] = [
     id: 'summer-2026',
     kind: 'percentOff',
     rate: 1000,
+    target: exceptGiftCards,
     validFrom: '2026-06-01T00:00:00+02:00',
     validUntil: '2026-09-01T00:00:00+02:00',
   },
@@ -68,8 +74,21 @@ export const rules: Rule[] = [
     target: { tags: ['drinks'] },
     hours: [{ days: [1, 2, 3, 4, 5], from: '17:00', until: '19:00' }],
   },
-  { id: 'over-80-euro', kind: 'cartAmountOff', amount: 1000, minAmount: 8000 },
-  { id: 'over-50-euro', kind: 'cartAmountOff', amount: 500, minAmount: 5000 },
+  // With the gift card the order would reach 80.00; without it the rule is 15.13 short.
+  {
+    id: 'over-80-euro',
+    kind: 'cartAmountOff',
+    amount: 1000,
+    minAmount: 8000,
+    target: exceptGiftCards,
+  },
+  {
+    id: 'over-50-euro',
+    kind: 'cartAmountOff',
+    amount: 500,
+    minAmount: 5000,
+    target: exceptGiftCards,
+  },
 ];
 
 // The shop is in Berlin; the hours of a rule are read in its time zone, not the customer's.

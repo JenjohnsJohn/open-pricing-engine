@@ -24,11 +24,13 @@ const morning = [
   '2 x muffin         6.00 EUR',
   '      muffin-2nd-half    -1.50 EUR',
   '      over-50-euro       -0.35 EUR',
+  '1 x gift-card     20.00 EUR',
   '',
-  'Total 59.87 EUR (discounts 31.93 EUR)',
+  'Total 79.87 EUR (discounts 31.93 EUR)',
+  '  contains 0 % tax: 0.00 EUR on 20.00 EUR',
   '  contains 7 % tax: 3.60 EUR on 51.49 EUR',
   '  contains 19 % tax: 0.76 EUR on 4.02 EUR',
-  '  in cash: 59.85 EUR (rounding -0.02 EUR)',
+  '  in cash: 79.85 EUR (rounding -0.02 EUR)',
   '',
   'Rules:',
   '  3-for-2-espresso   applied (next step: 3 more espresso)',
@@ -65,11 +67,13 @@ const happyHour = [
   '2 x muffin         6.00 EUR',
   '      muffin-2nd-half    -1.50 EUR',
   '      over-50-euro       -0.35 EUR',
+  '1 x gift-card     20.00 EUR',
   '',
-  'Total 58.83 EUR (discounts 32.97 EUR)',
+  'Total 78.83 EUR (discounts 32.97 EUR)',
+  '  contains 0 % tax: 0.00 EUR on 20.00 EUR',
   '  contains 7 % tax: 3.59 EUR on 51.42 EUR',
   '  contains 19 % tax: 0.61 EUR on 3.21 EUR',
-  '  in cash: 58.85 EUR (rounding 0.02 EUR)',
+  '  in cash: 78.85 EUR (rounding 0.02 EUR)',
   '',
   'Rules:',
   '  3-for-2-espresso   applied (next step: 3 more espresso)',
@@ -121,6 +125,40 @@ describe('the example', () => {
   test('in summer the shop clock is two hours ahead of UTC', () => {
     assert.equal(statusOf('2026-07-06T15:30:00Z'), 'applied');
     assert.equal(statusOf('2026-07-06T17:30:00Z'), 'notValidNow');
+  });
+
+  test('the gift card gets no discount and counts towards no minimum', () => {
+    const withoutCard = cart.filter((line) => line.sku !== 'gift-card');
+    assert.equal(withoutCard.length, cart.length - 1);
+    // A winter morning, the happy hour, and a summer day with 10 % off everything else.
+    const moments = [
+      '2026-12-21T09:00:00+01:00',
+      '2026-12-21T17:30:00+01:00',
+      '2026-07-06T10:00:00Z',
+    ];
+    for (const at of moments) {
+      const quote = price(cart, rules, { ...options, at: new Date(at) });
+      const without = price(withoutCard, rules, { ...options, at: new Date(at) });
+      const card = quote.lines.find((line) => line.sku === 'gift-card');
+      assert.deepEqual(card?.adjustments, []);
+      assert.equal(card?.gross, 2000);
+      // Every other line and every rule is as in the order without the card.
+      assert.deepEqual(
+        quote.lines.filter((line) => line.sku !== 'gift-card'),
+        without.lines,
+      );
+      assert.deepEqual(quote.rules, without.rules);
+      assert.equal(quote.total, without.total + 2000);
+    }
+  });
+
+  test('with the gift card counted, the order would be over 80.00', () => {
+    // The same rule with a target that leaves nothing out.
+    const counted = rules.map((rule) =>
+      rule.id === 'over-80-euro' ? { ...rule, target: {} } : rule,
+    );
+    const quote = price(cart, counted, { ...options, at: new Date('2026-12-21T09:00:00+01:00') });
+    assert.equal(quote.rules.find((o) => o.ruleId === 'over-80-euro')?.status, 'applied');
   });
 
   test('the rules pass validateRules and survive a trip through JSON', () => {

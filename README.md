@@ -46,8 +46,9 @@ quote.rules;                 // [{ ruleId: '3-for-2-espresso', status: 'applied'
                              //  { ruleId: 'over-50-euro', status: 'applied', amount: 500 }]
 ```
 
-A longer order is in [`example/order.ts`](example/order.ts): six lines and ten rules, among them
-a bundle, a gift, a second muffin at half price and a happy hour. `npm run example` prices it
+A longer order is in [`example/order.ts`](example/order.ts): seven lines and ten rules, among them
+a bundle, a gift, a second muffin at half price, a happy hour and a gift card that the offers for
+"everything" leave out. `npm run example` prices it
 twice, on a Monday at 09:00 and at 17:30, and prints both receipts with the tax they contain, the
 amount in cash, what every rule did and a refund:
 
