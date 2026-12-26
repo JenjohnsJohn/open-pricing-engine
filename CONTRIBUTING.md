@@ -32,7 +32,9 @@ of the file you edit (two spaces, single quotes, 100 columns).
 - **Any cart, any rules.** `test/mixed-rules.test.ts` prices carts from a generator with a fixed
   seed under every rule kind at once and checks what holds for any quote. A new rule kind or
   option goes into its generator (`makeRule`, `makeOptions`); the first test there fails until
-  every kind is reached.
+  every kind is reached. A test there that counts what it saw (`leftOut > 100`) fails when a
+  change to the generator stops producing the case, not when the engine is wrong: look at the
+  generator first.
 - **No state and no clock.** `price` is a function of its arguments. Tests pass `options.at`.
 - **Refunds that add up.** `refund` reads a quote and nothing else. Whatever changes a quote line
   has to leave this true: the refunds of all units of a line are the line's net and tax

@@ -16,12 +16,13 @@ import {
 } from '../src/index.js';
 
 // Carts and rule sets made by a small generator with a fixed seed: every rule
-// kind, mixed, with priorities, exclusive rules, caps and rates, under every
-// tax mode. The other test files say what one rule does; this one says what
-// holds for any quote, whatever the rules were.
+// kind, mixed, with priorities, exclusive rules, caps and rates, targets that
+// leave lines out, minimum quantities, dates and hours, under every tax mode.
+// The other test files say what one rule does; this one says what holds for
+// any quote, whatever the rules were.
 
 const at = new Date('2026-06-15T10:00:00Z');
-const rounds = 400;
+const rounds = 600;
 
 /** mulberry32: 32-bit steps with `Math.imul`, so no product leaves the safe integers. */
 function generator(start: number): (below: number) => number {
@@ -37,6 +38,30 @@ function generator(start: number): (below: number) => number {
 const skus = ['espresso', 'latte', 'muffin', 'bagel', 'beans', 'mug'];
 const tags = ['drinks', 'food', 'retail'];
 const taxRates = [0, 700, 1900];
+// At the pricing moment it is Monday in all of them, between 06:00 and 19:00.
+const timeZones = ['UTC', 'Europe/Berlin', 'America/New_York', 'Asia/Tokyo'];
+
+type Times = Pick<Rule, 'validFrom' | 'validUntil' | 'hours'>;
+
+/** Dates and hours the pricing moment is inside of, in every zone of `timeZones`. */
+const timesOn: Times[] = [
+  { validFrom: '2026-06-01T00:00:00Z' },
+  { validFrom: '2026-06-15T10:00:00Z', validUntil: '2026-06-15T10:00:01Z' },
+  { hours: [{ days: [1], from: '05:30', until: '19:30' }] },
+  // Sunday's window: it starts at 23:00 and ends on Monday evening.
+  { hours: [{ days: [7], from: '23:00', until: '20:00' }] },
+  { validUntil: '2027-01-01T00:00:00Z', hours: [{ from: '06:00' }, { days: [3] }] },
+];
+
+/** Dates and hours the pricing moment is outside of, in every zone of `timeZones`. */
+const timesOff: Times[] = [
+  { validFrom: '2026-06-15T10:00:01Z' },
+  { validUntil: '2026-06-15T10:00:00Z' },
+  { hours: [{ days: [2, 3] }] },
+  // Monday's window, but it starts at 20:00.
+  { hours: [{ days: [1], from: '20:00', until: '05:00' }] },
+  { validFrom: '2026-06-01T00:00:00Z', hours: [{ days: [6, 7], from: '09:00', until: '18:00' }] },
+];
 
 function makeCart(random: (below: number) => number): CartLine[] {
   return Array.from({ length: 1 + random(6) }, () => {
@@ -44,17 +69,45 @@ function makeCart(random: (below: number) => number): CartLine[] {
       sku: skus[random(skus.length)] ?? 'espresso',
       unitPrice: 50 + 5 * random(400),
       quantity: 1 + random(7),
-      tags: [tags[random(tags.length)] ?? 'food'],
+      tags: makeTags(random),
     };
     // Some lines leave the rate to `defaultTaxRate`.
     return random(4) === 0 ? line : { ...line, taxRate: taxRates[random(3)] ?? 0 };
   });
 }
 
+/** One tag, or two different ones for one line in four. */
+function makeTags(random: (below: number) => number): string[] {
+  const first = random(tags.length);
+  const second = (first + 1 + random(tags.length - 1)) % tags.length;
+  const two = random(4) === 0;
+  return [first, ...(two ? [second] : [])].map((i) => tags[i] ?? 'food');
+}
+
+/** A target that names a sku or a tag. One in three also leaves lines out. */
 function makeTarget(random: (below: number) => number): Target {
-  return random(2) === 0
-    ? { skus: [skus[random(skus.length)] ?? 'mug'] }
-    : { tags: [tags[random(tags.length)] ?? 'food'] };
+  const sku = skus[random(skus.length)] ?? 'mug';
+  const tag = random(tags.length);
+  const otherTag = tags[(tag + 1 + random(tags.length - 1)) % tags.length] ?? 'food';
+  const bySku = random(2) === 0;
+  const named: Target = bySku ? { skus: [sku] } : { tags: [tags[tag] ?? 'food'] };
+  if (random(3) !== 0) return named;
+  // A sku that is listed, on a line with a tag that is not wanted.
+  if (bySku) return { ...named, exceptTags: [otherTag] };
+  // Never the listed tag: `validateRules` reports a name that is listed and excepted.
+  return random(2) === 0 ? { ...named, exceptSkus: [sku] } : { ...named, exceptTags: [otherTag] };
+}
+
+/** As `makeTarget`; one in five has nothing but exceptions and is for every other line. */
+function makeRuleTarget(random: (below: number) => number): Target {
+  switch (random(10)) {
+    case 0:
+      return { exceptSkus: [skus[random(skus.length)] ?? 'mug'] };
+    case 1:
+      return { exceptTags: [tags[random(tags.length)] ?? 'food'] };
+    default:
+      return makeTarget(random);
+  }
 }
 
 function makeRule(random: (below: number) => number, index: number): Rule {
@@ -64,9 +117,14 @@ function makeRule(random: (below: number) => number, index: number): Rule {
     ...(random(6) === 0 ? { exclusive: true } : {}),
     ...(random(4) === 0 ? { maxDiscount: 1 + random(900) } : {}),
   };
-  const targeted = { ...base, ...(random(4) === 0 ? {} : { target: makeTarget(random) }) };
+  const targeted = { ...base, ...(random(4) === 0 ? {} : { target: makeRuleTarget(random) }) };
   const rate = random(2) === 0 ? {} : { rate: 500 * (1 + random(20)) };
-  const minAmount = random(2) === 0 ? {} : { minAmount: 500 * random(12) };
+  // What a cart rule can ask for: an amount, a number of units, both or nothing.
+  const minimum = {
+    ...(random(2) === 0 ? {} : { minAmount: 500 * random(12) }),
+    ...(random(3) === 0 ? { minQuantity: 1 + random(20) } : {}),
+  };
+  const forCart = { ...base, ...(random(3) === 0 ? { target: makeRuleTarget(random) } : {}) };
   switch (random(11)) {
     case 0:
       return { ...targeted, kind: 'percentOff', rate: 250 * (1 + random(40)) };
@@ -103,7 +161,10 @@ function makeRule(random: (below: number) => number, index: number): Rule {
         kind: 'bundleSlots',
         slots: [
           { tags: ['drinks'], count: 1 + random(2) },
-          { tags: ['food'] },
+          {
+            tags: ['food'],
+            ...(random(3) === 0 ? { exceptSkus: [skus[random(skus.length)] ?? 'mug'] } : {}),
+          },
         ],
         price: 100 * (2 + random(20)),
       };
@@ -126,9 +187,9 @@ function makeRule(random: (below: number) => number, index: number): Rule {
         ...rate,
       };
     case 9:
-      return { ...base, kind: 'cartPercentOff', rate: 250 * (1 + random(40)), ...minAmount };
+      return { ...forCart, kind: 'cartPercentOff', rate: 250 * (1 + random(40)), ...minimum };
     default:
-      return { ...base, kind: 'cartAmountOff', amount: 50 * (1 + random(40)), ...minAmount };
+      return { ...forCart, kind: 'cartAmountOff', amount: 50 * (1 + random(40)), ...minimum };
   }
 }
 
@@ -139,6 +200,8 @@ function makeOptions(random: (below: number) => number): PriceOptions {
     taxRounding: random(2) === 0 ? 'line' : 'rate',
     defaultTaxRate: taxRates[random(3)] ?? 0,
     ...(random(3) === 0 ? { cashRounding: { step: random(2) === 0 ? 5 : 10 } } : {}),
+    // Without a zone the hours of a rule are read in UTC.
+    ...(random(3) === 0 ? {} : { timeZone: timeZones[random(timeZones.length)] ?? 'UTC' }),
   };
 }
 
@@ -146,15 +209,30 @@ interface Case {
   cart: CartLine[];
   rules: Rule[];
   options: PriceOptions;
+  /** The ids of the rules that got dates or hours the pricing moment is outside of. */
+  off: string[];
 }
 
 function cases(seed: number): Case[] {
   const random = generator(seed);
-  return Array.from({ length: rounds }, () => ({
-    cart: makeCart(random),
-    rules: Array.from({ length: random(6) }, (_, i) => makeRule(random, i)),
-    options: makeOptions(random),
-  }));
+  return Array.from({ length: rounds }, () => {
+    const off: string[] = [];
+    const cart = makeCart(random);
+    const rules = Array.from({ length: random(6) }, (_, i): Rule => {
+      const rule = makeRule(random, i);
+      // One rule in eight is not on at the moment, one in eight says when it is on and is.
+      switch (random(8)) {
+        case 0:
+          off.push(rule.id);
+          return { ...rule, ...timesOff[random(timesOff.length)] };
+        case 1:
+          return { ...rule, ...timesOn[random(timesOn.length)] };
+        default:
+          return rule;
+      }
+    });
+    return { cart, rules, options: makeOptions(random), off };
+  });
 }
 
 /** The case as one line, so a failing round can be pasted into a test. */
@@ -170,6 +248,39 @@ function deepFreeze<T>(value: T): T {
 }
 
 const sumOf = (amounts: readonly number[]): number => amounts.reduce((sum, a) => sum + a, 0);
+
+// The README's words for a target, written a second time here and not taken
+// from the engine: an exception wins, then a line needs one of the names, and
+// a target without names is for every line that is left.
+function takes(target: Target | undefined, line: CartLine): boolean {
+  if (target === undefined) return true;
+  const onLine = line.tags ?? [];
+  if ((target.exceptSkus ?? []).includes(line.sku)) return false;
+  if ((target.exceptTags ?? []).some((tag) => onLine.includes(tag))) return false;
+  if (target.skus === undefined && target.tags === undefined) return true;
+  if ((target.skus ?? []).includes(line.sku)) return true;
+  return (target.tags ?? []).some((tag) => onLine.includes(tag));
+}
+
+/** The lines a rule may take something off: the gift of a gift rule, the slots of a set. */
+function mayChange(rule: Rule, line: CartLine): boolean {
+  if (rule.kind === 'giftWith' || rule.kind === 'giftFromAmount') return takes(rule.gift, line);
+  if (rule.kind === 'bundleSlots') {
+    return takes(rule.target, line) && rule.slots.some((slot) => takes(slot, line));
+  }
+  return takes(rule.target, line);
+}
+
+const hasExceptions = (target: Target | undefined): boolean =>
+  target?.exceptSkus !== undefined || target?.exceptTags !== undefined;
+
+const withoutExceptions = (target: Target | undefined): Target | undefined =>
+  target === undefined
+    ? undefined
+    : {
+        ...(target.skus === undefined ? {} : { skus: target.skus }),
+        ...(target.tags === undefined ? {} : { tags: target.tags }),
+      };
 
 describe('any cart with any rules', () => {
   const all = cases(20261225);
@@ -189,7 +300,10 @@ describe('any cart with any rules', () => {
       ).length;
     }
     assert.equal(kinds.size, 11);
-    assert.deepEqual([...statuses].sort(), ['applied', 'belowMinimum', 'blocked', 'noEffect']);
+    assert.deepEqual(
+      [...statuses].sort(),
+      ['applied', 'belowMinimum', 'blocked', 'noEffect', 'notValidNow'],
+    );
     // Not a test of the engine: it keeps the rounds from turning into carts no rule touches.
     assert.ok(discounted > rounds / 2, `${discounted} of ${rounds} carts got a discount`);
     assert.ok(capped > 10, `${capped} rules reached their cap`);
@@ -322,6 +436,110 @@ describe('any cart with any rules', () => {
       const quote = price(c.cart, c.rules, c.options);
       assert.deepEqual(price(c.cart, parsed, c.options), quote, show(c));
     }
+  });
+
+  test('a rule outside its dates or hours is notValidNow, and the quote is as without it', () => {
+    let offRules = 0;
+    let onRules = 0;
+    for (const c of all) {
+      const quote = price(c.cart, c.rules, c.options);
+      const where = show(c);
+      for (const outcome of quote.rules) {
+        const off = c.off.includes(outcome.ruleId);
+        assert.equal(outcome.status === 'notValidNow', off, `${outcome.ruleId}: ${where}`);
+      }
+      const timed = c.rules.filter(
+        (r) => r.validFrom !== undefined || r.validUntil !== undefined || r.hours !== undefined,
+      );
+      onRules += timed.length - c.off.length;
+      if (c.off.length === 0) continue;
+      offRules += c.off.length;
+      const rest = price(
+        c.cart,
+        c.rules.filter((rule) => !c.off.includes(rule.id)),
+        c.options,
+      );
+      assert.deepEqual(
+        { ...quote, rules: quote.rules.filter((o) => o.status !== 'notValidNow') },
+        rest,
+        where,
+      );
+    }
+    assert.ok(offRules > 60, `${offRules} rules that are not on`);
+    assert.ok(onRules > 60, `${onRules} rules with dates or hours that are on`);
+  });
+
+  test('a rule takes nothing off a line its target leaves out', () => {
+    let fromRulesWithExceptions = 0;
+    let leftOut = 0;
+    for (const c of all) {
+      const quote = price(c.cart, c.rules, c.options);
+      quote.lines.forEach((line, i) => {
+        const cartLine = c.cart[i];
+        assert.ok(cartLine !== undefined, show(c));
+        for (const adjustment of line.adjustments) {
+          const rule = c.rules.find((r) => r.id === adjustment.ruleId);
+          assert.ok(rule !== undefined, show(c));
+          assert.ok(mayChange(rule, cartLine), `${rule.id} on ${line.sku}: ${show(c)}`);
+          const targets = [rule.target, 'gift' in rule ? rule.gift : undefined];
+          if (targets.some(hasExceptions)) fromRulesWithExceptions++;
+        }
+        // Lines only the exception keeps a rule away from: without it the target takes them.
+        leftOut += c.rules.filter(
+          (rule) =>
+            !c.off.includes(rule.id) &&
+            hasExceptions(rule.target) &&
+            !takes(rule.target, cartLine) &&
+            takes(withoutExceptions(rule.target), cartLine),
+        ).length;
+      });
+    }
+    assert.ok(fromRulesWithExceptions > 100, `${fromRulesWithExceptions} amounts`);
+    assert.ok(leftOut > 100, `${leftOut} lines an exception left out`);
+  });
+
+  test('a cart rule applies from its minimum amount and its minimum quantity on', () => {
+    let shortOfUnits = 0;
+    let shortOfBoth = 0;
+    let reached = 0;
+    for (const c of all) {
+      const quote = price(c.cart, c.rules, c.options);
+      quote.rules.forEach((outcome, position) => {
+        const rule = c.rules.find((r) => r.id === outcome.ruleId);
+        if (rule?.kind !== 'cartPercentOff' && rule?.kind !== 'cartAmountOff') return;
+        if (outcome.status === 'notValidNow' || outcome.status === 'blocked') return;
+        const where = `${rule.id}: ${show(c)}`;
+        // What the rule found: its lines as the rules tried before it left them.
+        const before = new Set(quote.rules.slice(0, position).map((o) => o.ruleId));
+        let amount = 0;
+        let units = 0;
+        quote.lines.forEach((line, i) => {
+          const cartLine = c.cart[i];
+          if (cartLine === undefined || !takes(rule.target, cartLine)) return;
+          units += line.quantity;
+          amount +=
+            line.listAmount -
+            sumOf(line.adjustments.filter((a) => before.has(a.ruleId)).map((a) => a.amount));
+        });
+        const missing = (rule.minAmount ?? 0) - amount;
+        const unitsShort = (rule.minQuantity ?? 0) - units;
+        const below = missing > 0 || unitsShort > 0;
+        assert.equal(outcome.status === 'belowMinimum', below, where);
+        if (!below) {
+          assert.ok(!('missing' in outcome) && !('next' in outcome), where);
+          if (rule.minQuantity !== undefined && outcome.status === 'applied') reached++;
+          return;
+        }
+        assert.equal(outcome.amount, 0, where);
+        assert.equal(outcome.missing, missing > 0 ? missing : undefined, where);
+        assert.deepEqual(outcome.next, unitsShort > 0 ? { units: unitsShort } : undefined, where);
+        if (unitsShort > 0) shortOfUnits++;
+        if (unitsShort > 0 && missing > 0) shortOfBoth++;
+      });
+    }
+    assert.ok(shortOfUnits > 10, `${shortOfUnits} rules short of their units`);
+    assert.ok(shortOfBoth > 2, `${shortOfBoth} rules short of units and amount`);
+    assert.ok(reached > 20, `${reached} rules applied with a minimum quantity`);
   });
 
   test('rules that are not valid now change nothing', () => {
