@@ -15,6 +15,14 @@ export interface CartLine {
 export interface Target {
   skus?: readonly string[];
   tags?: readonly string[];
+  /**
+   * Lines the target leaves out although the rest of it matches them ("10 %
+   * off everything except gift cards"). A line with one of these skus never
+   * matches. A target with nothing but exceptions is for every other line.
+   */
+  exceptSkus?: readonly string[];
+  /** As `exceptSkus`, for tags: a line with one of these tags never matches. */
+  exceptTags?: readonly string[];
 }
 
 interface RuleBase {
