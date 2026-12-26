@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.19.0 – 2026-12-26
+
+- `exceptSkus` and `exceptTags` on a target: lines the rule leaves out although the rest of the
+  target matches them. "10 % off everything except gift cards and the deposit" is
+  `{ kind: 'percentOff', rate: 1000, target: { exceptTags: ['voucher', 'deposit'] } }`. An
+  exception wins over `skus` and `tags`; a target with nothing but exceptions is for every other
+  line.
+- A line that is left out does not count towards `minAmount` or `minQuantity`, gets no share of
+  a cart discount and is not counted or picked by the rules that count units together.
+- The `gift` of `giftWith` and `giftFromAmount` and the slots of `bundleSlots` take the two
+  fields as well. Exceptions alone do not name a gift or a slot: at least one sku or tag is
+  still needed.
+- `validateRules` and the JSON Schema know both fields wherever `skus` and `tags` are. `price`
+  throws a `PricingError` for an exception list that is not a list.
+- Rules without the two fields are priced as before.
+
 ## 0.18.0 – 2026-12-25
 
 - `minQuantity` on the two cart rules, `cartPercentOff` and `cartAmountOff`: the units the
