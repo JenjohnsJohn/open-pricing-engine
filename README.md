@@ -530,12 +530,17 @@ These always hold, and the tests check them on every priced cart:
 - the amounts of all rule outcomes add up to `discountTotal`;
 - `total = netTotal + taxTotal`, and `taxes` adds up to `taxTotal`.
 
-[`test/mixed-rules.test.ts`](test/mixed-rules.test.ts) checks them, and a few more, on 400 carts
+[`test/mixed-rules.test.ts`](test/mixed-rules.test.ts) checks them, and a few more, on 600 carts
 from a generator with a fixed seed: every rule kind mixed, with priorities, exclusive rules, caps
-and rates, under both tax modes and both ways of rounding tax. Among the others: a rule's amount
-is what its adjustments on the lines add up to and never more than its `maxDiscount`, an
-exclusive rule is alone among the rules of its level, pricing changes neither the cart nor the
-rules, and returning every unit of a quote in two parts gives back its total.
+and rates, targets with exceptions, minimum quantities, dates and hours, under both tax modes
+and both ways of rounding tax. Among the others: a rule's amount is what its adjustments on the
+lines add up to and never more than its `maxDiscount`, an exclusive rule is alone among the
+rules of its level, pricing changes neither the cart nor the rules, and returning every unit of
+a quote in two parts gives back its total. Three of them compare the engine with a second, short
+reading of the rules that is written in the test: a rule takes nothing off a line its target
+leaves out, a cart rule is `belowMinimum` exactly when its lines are short of the amount or the
+units (with the `missing` and `next` that say by how much), and a rule outside its dates or
+hours is `notValidNow` and leaves the quote as it is without that rule.
 
 ### Close to an offer
 
