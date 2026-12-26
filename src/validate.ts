@@ -98,6 +98,7 @@ const target: Field = {
       return;
     }
     checkKeys(value, path, targetFields, [], issues);
+    checkExcepted(value, path, issues);
   },
   schema: objectSchema(targetFields, []),
 };
@@ -119,6 +120,7 @@ const naming = (fields: Record<string, Field>): Field => ({
     if (names(value['skus']) + names(value['tags']) === 0) {
       issues.push({ path, message: 'must name at least one sku or tag' });
     }
+    checkExcepted(value, path, issues);
   },
   schema: {
     ...objectSchema(fields, []),
@@ -356,10 +358,11 @@ export class RuleFormatError extends PricingError {
  * places `validateRules` does not run in: an editor that completes and
  * underlines a rules file, an admin form, a service in another language.
  *
- * The schema takes everything `validateRules` takes. Three checks compare
+ * The schema takes everything `validateRules` takes. Four checks compare
  * values with each other and are not in it: an id used twice, a `validUntil`
- * that is not later than `validFrom`, and a `cheapestFree` whose `free` is
- * not less than `groupSize`. Neither does it check that a date can be read.
+ * that is not later than `validFrom`, a `cheapestFree` whose `free` is not
+ * less than `groupSize`, and a sku or a tag that is listed and excepted in
+ * one target. Neither does it check that a date can be read.
  * So a file that passes the schema still goes through `validateRules` or
  * `parseRules` before it is priced with.
  *
@@ -373,8 +376,8 @@ export function rulesSchema(): JsonSchema {
     description:
       'A list of pricing rules. Amounts are whole minor units (cents), rates are basis points ' +
       '(1000 is 10 %). Not checked here: ids used twice, validUntil later than validFrom, ' +
-      'cheapestFree.free less than groupSize, and whether a date can be read - validateRules ' +
-      'checks those.',
+      'cheapestFree.free less than groupSize, a sku or tag that is listed and excepted in one ' +
+      'target, and whether a date can be read - validateRules checks those.',
     type: 'array',
     items: {
       oneOf: Object.entries(kinds).map(([kind, own]) => ({
@@ -415,6 +418,35 @@ function checkKeys(
     const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
     if (field !== undefined) field.check(item, `${path}.${key}`, issues);
     else if (reportUnknown) issues.push({ path: `${path}.${key}`, message: 'is not a known field' });
+  }
+}
+
+/**
+ * A sku that is in `skus` and in `exceptSkus` of one target, gift or slot, or
+ * a tag that is in `tags` and in `exceptTags`. The exception wins, so the
+ * listed name never matches a line there: one of the two entries is a
+ * mistake. Reported at the exception, once for every name.
+ */
+function checkExcepted(value: Record<string, unknown>, path: string, issues: RuleIssue[]): void {
+  for (const [list, except] of [
+    ['skus', 'exceptSkus'],
+    ['tags', 'exceptTags'],
+  ] as const) {
+    const listed = value[list];
+    const excepted = value[except];
+    if (!Array.isArray(listed) || !Array.isArray(excepted)) continue;
+    const reported = new Set<string>();
+    excepted.forEach((name: unknown, index) => {
+      if (typeof name !== 'string' || name === '' || reported.has(name)) return;
+      if (!listed.includes(name)) return;
+      reported.add(name);
+      issues.push({
+        path: `${path}.${except}[${index}]`,
+        message:
+          `"${name}" is also in ${list}, and the exception wins: ` +
+          'take it out of one of the two',
+      });
+    });
   }
 }
 

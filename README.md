@@ -125,9 +125,9 @@ const rules = parseRules(JSON.parse(text)); // Rule[], or a RuleFormatError with
 ```
 
 It reports wrong types, missing fields, numbers out of range, dates that are not dates, an end
-before the start, ids used twice and fields the rule kind does not have. `price` runs its own
-checks as before and stops at the first problem; `validateRules` is for showing all of them to
-whoever edits the rules.
+before the start, ids used twice, a sku or a tag that one target lists and excepts, and fields
+the rule kind does not have. `price` runs its own checks as before and stops at the first
+problem; `validateRules` is for showing all of them to whoever edits the rules.
 
 ### A JSON Schema for the rules
 
@@ -157,11 +157,11 @@ In VS Code, a rules file gets completion and underlined mistakes with this in th
 ```
 
 The schema takes everything `validateRules` takes, and finds the same mistakes in a single field:
-types, ranges, missing fields, unknown fields, a gift or a slot that names nothing. Four checks
+types, ranges, missing fields, unknown fields, a gift or a slot that names nothing. Five checks
 are not in it, because a schema cannot compare two values or read a date the way the engine does:
 an id used twice, an end before the start, a `cheapestFree` whose `free` is not less than
-`groupSize`, and a date that cannot be read. So the schema is for early feedback, and `parseRules`
-still stands in front of `price`.
+`groupSize`, a sku or a tag that one target lists and excepts, and a date that cannot be read. So
+the schema is for early feedback, and `parseRules` still stands in front of `price`.
 
 ## How a cart is priced
 
@@ -355,6 +355,31 @@ or `bundlePrice` and cannot be their free or grouped unit, and an `exclusive` ru
 it for later rules. The `gift` of a gift rule and the slots of `bundleSlots` take the same two
 fields ("any mug from the gift shelf, not the gold one"); they still have to name at least one sku
 or tag.
+
+A sku in `skus` and in `exceptSkus` of the same target is a mistake in one of the two lists – the
+exception wins, so the listed sku never gets the offer – and the same goes for a tag in `tags` and
+in `exceptTags`. `validateRules` reports it at the exception:
+
+```ts
+validateRules([
+  {
+    id: 'drinks',
+    kind: 'percentOff',
+    rate: 1000,
+    target: { skus: ['coffee', 'cola'], exceptSkus: ['cola'] },
+  },
+]);
+// [
+//   {
+//     path: 'rules[0].target.exceptSkus[0]',
+//     message: '"cola" is also in skus, and the exception wins: take it out of one of the two',
+//   },
+// ]
+```
+
+It compares names within one list pair only: `{ skus: ['cola'], exceptTags: ['deposit'] }` is
+fine, since whether the cola carries that tag is a fact about the cart. `price` does not make the
+check; there the exception wins without a word, as before.
 
 ### A cap on a rule
 
