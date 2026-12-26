@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.0 – 2026-12-26
+
+- `validateRules` reports a sku that is in `skus` and in `exceptSkus` of one target, and a tag
+  that is in `tags` and in `exceptTags`: the exception wins, so the listed name never matches a
+  line and one of the two entries is a mistake. The issue is at the exception
+  (`rules[0].target.exceptSkus[1]`), once for every name, and names the other list. A `gift` and
+  the slots of `bundleSlots` are checked the same way.
+- `parseRules` throws for such a rule list, since it throws for every issue. A list that 0.19.0
+  took and that has such a pair is turned down now; take the name out of one of the two lists.
+- `price` is unchanged: it does not make the check, and the exception wins there as before. The
+  JSON Schema is unchanged in what it takes – a schema cannot compare two lists – and says so
+  in its description.
+
 ## 0.19.0 – 2026-12-26
 
 - `exceptSkus` and `exceptTags` on a target: lines the rule leaves out although the rest of the
