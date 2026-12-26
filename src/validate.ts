@@ -84,7 +84,12 @@ const texts: Field = {
   schema: { type: 'array', items: text.schema },
 };
 
-const targetFields: Record<string, Field> = { skus: texts, tags: texts };
+const targetFields: Record<string, Field> = {
+  skus: texts,
+  tags: texts,
+  exceptSkus: texts,
+  exceptTags: texts,
+};
 
 const target: Field = {
   check: (value, path, issues) => {
