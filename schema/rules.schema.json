@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/JenjohnsJohn/open-pricing-engine/main/schema/rules.schema.json",
   "title": "Rules of open-pricing-engine",
-  "description": "A list of pricing rules. Amounts are whole minor units (cents), rates are basis points (1000 is 10 %). Not checked here: ids used twice, validUntil later than validFrom, cheapestFree.free less than groupSize, and whether a date can be read - validateRules checks those.",
+  "description": "A list of pricing rules. Amounts are whole minor units (cents), rates are basis points (1000 is 10 %). Not checked here: ids used twice, validUntil later than validFrom, cheapestFree.free less than groupSize, a sku or tag that is listed and excepted in one target, and whether a date can be read - validateRules checks those.",
   "type": "array",
   "items": {
     "oneOf": [
