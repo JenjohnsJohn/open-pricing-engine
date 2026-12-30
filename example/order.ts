@@ -96,6 +96,19 @@ const timeZone = 'Europe/Berlin';
 
 const euro = (minor: number): string => `${(minor / 100).toFixed(2)} EUR`;
 
+/** An instant as the clock in the shop shows it: `Mon 17:00`. */
+const shopClock = (instant: string): string => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(instant));
+  const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('weekday')} ${part('hour')}:${part('minute')}`;
+};
+
 /** The order priced at `at`, as lines of text. */
 export function receipt(at: Date): string {
   const out: string[] = [];
@@ -132,7 +145,9 @@ export function receipt(at: Date): string {
     const next = outcome.next;
     const more =
       next === undefined ? '' : ` (next step: ${next.units} more ${next.sku ?? 'units'})`;
-    out.push(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}${more}`);
+    // A rule that is off says from when it is on: "happy hour from 17:00".
+    const from = outcome.startsAt === undefined ? '' : ` (on from ${shopClock(outcome.startsAt)})`;
+    out.push(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}${more}${from}`);
   }
 
   // Two bags of beans come back. They are refunded at what they cost in this quote.
