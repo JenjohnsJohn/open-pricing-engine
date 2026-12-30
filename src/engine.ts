@@ -9,7 +9,7 @@ import {
   type BasisPoints,
   type Minor,
 } from './money.js';
-import { checkHours, inHours, localTime, type LocalTime } from './hours.js';
+import { checkHours, inHours, nextOn, wallClock, type LocalTime } from './hours.js';
 import type {
   BundlePriceRule,
   BundleSlotsRule,
@@ -76,10 +76,12 @@ export function price(
 
   checkRules(rules);
   // The clock on the wall is only read when something asks for it.
-  const local =
+  const clock =
     options.timeZone !== undefined || rules.some((rule) => rule.hours !== undefined)
-      ? localTime(at, options.timeZone ?? 'UTC')
+      ? wallClock(options.timeZone ?? 'UTC')
       : undefined;
+  if (clock !== undefined && Number.isNaN(at.getTime())) throw new PricingError('at is not a date');
+  const local = clock?.(at.getTime());
   const ordered = rules
     .map((rule, index) => ({ rule, index }))
     .sort((a, b) => (b.rule.priority ?? 0) - (a.rule.priority ?? 0) || a.index - b.index)
@@ -88,6 +90,16 @@ export function price(
   const outcomes: RuleOutcome[] = [];
   const record = (rule: Rule, status: RuleStatus, amount = 0): void => {
     outcomes.push({ ruleId: rule.id, status, amount });
+  };
+  /** A rule that is off at the pricing moment, with the moment it is on from when one comes. */
+  const recordOff = (rule: Rule): void => {
+    const from = startsAt(rule, at.getTime(), clock);
+    outcomes.push({
+      ruleId: rule.id,
+      status: 'notValidNow',
+      amount: 0,
+      ...(from === undefined ? {} : { startsAt: new Date(from).toISOString() }),
+    });
   };
   /** A rule whose `minAmount` was not reached, with what its lines are short of it. */
   const recordBelow = (rule: Rule, minAmount: Minor, reached: Minor): void => {
@@ -101,7 +113,7 @@ export function price(
 
   for (const rule of ordered.filter(isLineRule)) {
     if (!validAt(rule, at, local)) {
-      record(rule, 'notValidNow');
+      recordOff(rule);
       continue;
     }
     if (rule.kind === 'giftFromAmount') {
@@ -156,7 +168,7 @@ export function price(
   let cartClosed = false;
   for (const rule of ordered.filter(isCartRule)) {
     if (!validAt(rule, at, local)) {
-      record(rule, 'notValidNow');
+      recordOff(rule);
       continue;
     }
     if (cartClosed || (rule.exclusive === true && cartChanged)) {
@@ -712,6 +724,32 @@ function validAt(rule: Rule, at: Date, local: LocalTime | undefined): boolean {
   if (rule.validUntil !== undefined && time >= Date.parse(rule.validUntil)) return false;
   if (rule.hours !== undefined && local !== undefined && !inHours(rule.hours, local)) return false;
   return true;
+}
+
+/**
+ * The first moment from which a rule that is off at `time` is on: the start
+ * of its dates, or of the first window of its `hours` inside them. `undefined`
+ * for a rule that has ended, or whose hours do not come again before it ends.
+ */
+function startsAt(
+  rule: Rule,
+  time: number,
+  clock: ((ms: number) => LocalTime) | undefined,
+): number | undefined {
+  const until = rule.validUntil === undefined ? Infinity : Date.parse(rule.validUntil);
+  const from = rule.validFrom === undefined ? -Infinity : Date.parse(rule.validFrom);
+  // Over for good: nothing to look for.
+  if (time >= until) return undefined;
+  const earliest = Math.max(time, from);
+  if (rule.hours === undefined || clock === undefined) {
+    return earliest < until ? earliest : undefined;
+  }
+  // The start of the dates is the answer when the hours are on at that very moment.
+  const first =
+    earliest > time && inHours(rule.hours, clock(earliest))
+      ? earliest
+      : nextOn(rule.hours, earliest, clock);
+  return first !== undefined && first < until ? first : undefined;
 }
 
 function checkCashRounding(cash: CashRounding): void {
