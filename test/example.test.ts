@@ -40,7 +40,7 @@ const morning = [
   '  mug-with-beans     applied (next step: 5 more units)',
   '  cookie-from-10     applied',
   '  summer-2026        notValidNow',
-  '  happy-hour         notValidNow',
+  '  happy-hour         notValidNow (on from Mon 17:00)',
   '  over-80-euro       belowMinimum (15.13 EUR missing)',
   '  over-50-euro       applied',
   '',
@@ -116,6 +116,19 @@ describe('the example', () => {
     assert.equal(statusOf('2026-12-21T17:00:00+01:00'), 'applied');
     assert.equal(statusOf('2026-12-21T18:59:00+01:00'), 'applied');
     assert.equal(statusOf('2026-12-21T19:00:00+01:00'), 'notValidNow');
+  });
+
+  test('in the morning the happy hour says that it starts at 17:00, as the README shows', () => {
+    const quote = price(cart, rules, { ...options, at: new Date('2026-12-21T09:00:00+01:00') });
+    assert.deepEqual(
+      quote.rules.find((outcome) => outcome.ruleId === 'happy-hour'),
+      {
+        ruleId: 'happy-hour',
+        status: 'notValidNow',
+        amount: 0,
+        startsAt: '2026-12-21T16:00:00.000Z',
+      },
+    );
   });
 
   test('no happy hour on a Saturday', () => {
