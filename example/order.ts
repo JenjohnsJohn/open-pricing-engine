@@ -147,7 +147,9 @@ export function receipt(at: Date): string {
       next === undefined ? '' : ` (next step: ${next.units} more ${next.sku ?? 'units'})`;
     // A rule that is off says from when it is on: "happy hour from 17:00".
     const from = outcome.startsAt === undefined ? '' : ` (on from ${shopClock(outcome.startsAt)})`;
-    out.push(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}${more}${from}`);
+    // A rule that is on says until when: "happy hour until 19:00".
+    const until = outcome.endsAt === undefined ? '' : ` (until ${shopClock(outcome.endsAt)})`;
+    out.push(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}${more}${from}${until}`);
   }
 
   // Two bags of beans come back. They are refunded at what they cost in this quote.

@@ -351,6 +351,19 @@ export interface RuleOutcome {
    */
   startsAt?: string;
   /**
+   * With every status but `notValidNow`: the moment from which the rule is
+   * off, as an ISO 8601 instant in UTC. For a rule with `hours` it is the end
+   * of the window the pricing moment is in, to the minute, read in
+   * `PriceOptions.timeZone`; windows that touch or overlap count as one. For
+   * a rule with a `validUntil` it is that; with both it is the one that comes
+   * first. Not set for a rule that has neither, and for one without a
+   * `validUntil` whose hours cover the whole week.
+   *
+   * It is about the rule's dates and hours only: a rule that is `blocked` or
+   * has `noEffect` on this cart carries it too.
+   */
+  endsAt?: string;
+  /**
    * Only with `applied` and `noEffect`, and only for the rules that count
    * units: how many more units bring the next step. That is the next tier of
    * `tieredPrice`, the next free units of `buyXGetY` and `cheapestFree`, the

@@ -83,7 +83,7 @@ const happyHour = [
   '  mug-with-beans     applied (next step: 5 more units)',
   '  cookie-from-10     applied',
   '  summer-2026        notValidNow',
-  '  happy-hour         applied',
+  '  happy-hour         applied (until Mon 19:00)',
   '  over-80-euro       belowMinimum (16.17 EUR missing)',
   '  over-50-euro       applied',
   '',
@@ -129,6 +129,26 @@ describe('the example', () => {
         startsAt: '2026-12-21T16:00:00.000Z',
       },
     );
+  });
+
+  test('in the happy hour it says that it is over at 19:00, as the README shows', () => {
+    const quote = price(cart, rules, { ...options, at: new Date('2026-12-21T17:30:00+01:00') });
+    assert.deepEqual(
+      quote.rules.find((outcome) => outcome.ruleId === 'happy-hour'),
+      {
+        ruleId: 'happy-hour',
+        status: 'applied',
+        amount: 104,
+        endsAt: '2026-12-21T18:00:00.000Z',
+      },
+    );
+  });
+
+  test('in summer the summer offer says when it ends', () => {
+    const quote = price(cart, rules, { ...options, at: new Date('2026-07-06T12:00:00Z') });
+    const summer = quote.rules.find((outcome) => outcome.ruleId === 'summer-2026');
+    assert.equal(summer?.status, 'applied');
+    assert.equal(summer?.endsAt, '2026-08-31T22:00:00.000Z');
   });
 
   test('no happy hour on a Saturday', () => {

@@ -30,7 +30,9 @@ describe('hours', () => {
     const quote = price([beer], [withHours(weekdayEvening)], {
       at: new Date('2026-06-15T17:30:00Z'),
     });
-    assert.deepEqual(quote.rules, [{ ruleId: 'happy', status: 'applied', amount: 200 }]);
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'happy', status: 'applied', amount: 200, endsAt: '2026-06-15T19:00:00.000Z' },
+    ]);
     assert.equal(quote.total, 800);
   });
 
