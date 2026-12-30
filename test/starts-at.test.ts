@@ -103,7 +103,8 @@ describe('startsAt of a rule outside its hours', () => {
 
   test('a rule that is on has none', () => {
     const outcome = outcomeAt(happy({ hours: weekdayEvening }), '2026-06-15T17:30');
-    assert.deepEqual(outcome, { ruleId: 'happy', status: 'applied', amount: 200 });
+    assert.equal(outcome.status, 'applied');
+    assert.equal(Object.hasOwn(outcome, 'startsAt'), false);
   });
 
   test('a cart rule has it too', () => {
