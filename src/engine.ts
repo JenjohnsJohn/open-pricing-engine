@@ -9,7 +9,7 @@ import {
   type BasisPoints,
   type Minor,
 } from './money.js';
-import { checkHours, inHours, nextOn, wallClock, type LocalTime } from './hours.js';
+import { checkHours, inHours, nextOff, nextOn, wallClock, type LocalTime } from './hours.js';
 import type {
   BundlePriceRule,
   BundleSlotsRule,
@@ -208,6 +208,15 @@ export function price(
     cartChanged = true;
     cartClosed = rule.exclusive === true;
     record(rule, 'applied', off);
+  }
+
+  // A rule that is on says until when, whatever it did with this cart.
+  const byId = new Map(rules.map((rule) => [rule.id, rule]));
+  for (const outcome of outcomes) {
+    const rule = byId.get(outcome.ruleId);
+    if (outcome.status === 'notValidNow' || rule === undefined) continue;
+    const until = endsAt(rule, at.getTime(), clock);
+    if (until !== undefined) outcome.endsAt = new Date(until).toISOString();
   }
 
   const taxRates = working.map((w) => w.line.taxRate ?? defaultTaxRate);
@@ -750,6 +759,24 @@ function startsAt(
       ? earliest
       : nextOn(rule.hours, earliest, clock);
   return first !== undefined && first < until ? first : undefined;
+}
+
+/**
+ * The first moment from which a rule that is on at `time` is off: the end of
+ * the window of its `hours` it is in, or its `validUntil` when that comes
+ * first. `undefined` for a rule with neither, and for one without a
+ * `validUntil` whose hours never stop.
+ */
+function endsAt(
+  rule: Rule,
+  time: number,
+  clock: ((ms: number) => LocalTime) | undefined,
+): number | undefined {
+  const until = rule.validUntil === undefined ? undefined : Date.parse(rule.validUntil);
+  if (rule.hours === undefined || clock === undefined) return until;
+  const off = nextOff(rule.hours, time, clock);
+  if (off === undefined) return until;
+  return until === undefined ? off : Math.min(off, until);
 }
 
 function checkCashRounding(cash: CashRounding): void {
