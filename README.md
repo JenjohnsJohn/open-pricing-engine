@@ -467,6 +467,26 @@ both hold. A rule that has ended has no `startsAt`, and neither has one whose ho
 again before its `validUntil`. It says when the rule is on, not what it will take off then:
 price the cart at that moment for the amounts.
 
+A rule that is on says until when, as `endsAt`:
+
+```ts
+const quote = price(lines, rules, {
+  at: new Date('2026-12-21T17:30:00+01:00'), // the same Monday, in the happy hour
+  timeZone: 'Europe/Berlin',
+});
+quote.rules.find((outcome) => outcome.ruleId === 'happy-hour');
+// { ruleId: 'happy-hour', status: 'applied', amount: 104, endsAt: '2026-12-21T18:00:00.000Z' }
+```
+
+That is 19:00 in Berlin, enough for "happy hour until 19:00" (the example prints
+`until Mon 19:00`). For a rule with `hours` it is the end of the window the pricing moment is in,
+to the minute; two windows that touch or overlap are one stretch, so 17:00 to 19:00 and 19:00 to
+21:00 end at 21:00. For a rule with a `validUntil` it is that, and with both it is the one that
+comes first. Every rule that is not `notValidNow` carries it, also one that is `blocked` or has
+`noEffect` on this cart: it is about the rule's dates and hours, not about the cart. A rule
+without `hours` and `validUntil` has no `endsAt`, and neither has one whose hours cover the whole
+week and that has no `validUntil`.
+
 ## Options
 
 ```ts
@@ -533,7 +553,8 @@ interface Quote {
   rules: RuleOutcome[];    // one per rule: applied | notValidNow | noEffect | belowMinimum | blocked
                            // with its amount; below a `minAmount` also `missing`,
                            // for a rule that counts units also `next`,
-                           // for a rule that is off also `startsAt`
+                           // for a rule that is off also `startsAt`,
+                           // for a rule that is on and has an end also `endsAt`
   listTotal: number;
   discountTotal: number;
   netTotal: number;
@@ -808,7 +829,9 @@ Which of the two is right is a question for the shop's terms, not for the engine
   clocks go forward in Berlin, and on for two hours on the night they go back
   (`test/clock-change.test.ts`). `startsAt` follows that: a window that starts in the skipped
   hour starts when the hour is over, and one that lies inside it is named a week later. It looks
-  15 days ahead, which is enough for every window of a week.
+  15 days ahead, which is enough for every window of a week. `endsAt` follows it too: a window
+  over the skipped hour ends an hour of real time earlier, one over the hour that comes twice an
+  hour later (`test/ends-at.test.ts`).
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
