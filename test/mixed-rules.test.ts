@@ -51,6 +51,8 @@ const timesOn: Times[] = [
   // Sunday's window: it starts at 23:00 and ends on Monday evening.
   { hours: [{ days: [7], from: '23:00', until: '20:00' }] },
   { validUntil: '2027-01-01T00:00:00Z', hours: [{ from: '06:00' }, { days: [3] }] },
+  // The dates end at 11:00 UTC; in Tokyo, where it is 19:00, the window ends half an hour before.
+  { validUntil: '2026-06-15T11:00:00Z', hours: [{ days: [1], from: '05:30', until: '19:30' }] },
 ];
 
 /** Dates and hours the pricing moment is outside of, in every zone of `timeZones`. */
@@ -61,6 +63,12 @@ const timesOff: Times[] = [
   // Monday's window, but it starts at 20:00.
   { hours: [{ days: [1], from: '20:00', until: '05:00' }] },
   { validFrom: '2026-06-01T00:00:00Z', hours: [{ days: [6, 7], from: '09:00', until: '18:00' }] },
+  // The dates begin at 12:00 UTC, inside Monday's window in every zone.
+  { validFrom: '2026-06-15T12:00:00Z', hours: [{ days: [1, 2] }] },
+  // Tuesday's hour comes before the dates begin: the first one that counts is Thursday's.
+  { validFrom: '2026-06-17T00:00:00Z', hours: [{ days: [2, 4], from: '12:00', until: '13:00' }] },
+  // Over at 12:00 UTC, before Wednesday comes: it does not start again.
+  { validUntil: '2026-06-15T12:00:00Z', hours: [{ days: [3] }] },
 ];
 
 function makeCart(random: (below: number) => number): CartLine[] {
@@ -551,6 +559,53 @@ describe('any cart with any rules', () => {
       assert.equal(quote.total, plain.total, show(c));
       assert.ok(quote.rules.every((o) => o.status === 'notValidNow' && o.amount === 0), show(c));
     }
+  });
+
+  test('startsAt and endsAt are the moments the rule turns when the cart is priced again', () => {
+    // The quote's own answer, handed back to the engine as the pricing moment.
+    const on = (c: Case, ruleId: string, moment: number): boolean => {
+      const again = price(c.cart, c.rules, { ...c.options, at: new Date(moment) });
+      return again.rules.find((o) => o.ruleId === ruleId)?.status !== 'notValidNow';
+    };
+    const now = at.getTime();
+    let starts = 0;
+    let ends = 0;
+    let neither = 0;
+    for (const c of all) {
+      const quote = price(c.cart, c.rules, c.options);
+      for (const outcome of quote.rules) {
+        const where = `${outcome.ruleId}: ${show(c)}`;
+        const rule = c.rules.find((r) => r.id === outcome.ruleId);
+        const off = outcome.status === 'notValidNow';
+        // A rule that is off can only say when it starts, one that is on when it ends.
+        assert.equal(off ? outcome.endsAt : outcome.startsAt, undefined, where);
+        const turn = off ? outcome.startsAt : outcome.endsAt;
+        if (turn === undefined) {
+          // Without an end there is nothing to say for a rule that is on; a
+          // rule that is off and does not say when it starts has ended.
+          if (off) assert.notEqual(rule?.validUntil, undefined, where);
+          else if (rule?.hours === undefined) assert.equal(rule?.validUntil, undefined, where);
+          neither++;
+          continue;
+        }
+        const moment = Date.parse(turn);
+        assert.equal(new Date(moment).toISOString(), turn, where);
+        assert.ok(moment > now, where);
+        // At the moment itself the rule has turned, a millisecond before it has not.
+        assert.equal(on(c, outcome.ruleId, moment), off, where);
+        assert.equal(on(c, outcome.ruleId, moment - 1), !off, where);
+        // And it did not turn on the way there: eight moments in between.
+        for (let step = 1; step <= 8; step++) {
+          const between = now + Math.floor(((moment - now) * step) / 9);
+          assert.equal(on(c, outcome.ruleId, between), !off, `${between} ${where}`);
+        }
+        if (off) starts++;
+        else ends++;
+      }
+    }
+    assert.ok(starts > 40, `${starts} rules that say when they start`);
+    assert.ok(ends > 40, `${ends} rules that say when they end`);
+    assert.ok(neither > 600, `${neither} rules that say neither`);
   });
 
   test('returning every unit, in two parts per line, gives back the total', () => {
