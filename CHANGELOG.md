@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.22.0 – 2026-12-30
+
+- `RuleOutcome.endsAt`: a rule that is on says from when it is off, as an ISO 8601 instant in
+  UTC. For a rule with `hours` it is the end of the window the pricing moment is in, to the
+  minute, read in the option `timeZone`; for a rule with a `validUntil` it is that; with both it
+  is the one that comes first. That is enough for "happy hour until 19:00" and "offer ends on
+  Sunday" without reading the rule a second time in the shop.
+- Windows that touch or overlap are one stretch: 17:00 to 19:00 and 19:00 to 21:00 end at 21:00.
+- Every outcome that is not `notValidNow` carries it – `applied`, `noEffect`, `belowMinimum` and
+  `blocked` – since it is about the rule's dates and hours, not about the cart. A rule without
+  `hours` and `validUntil` has none, and neither has one without a `validUntil` whose hours cover
+  the whole week.
+- When the clocks change, the answer is the first minute at which the rule would not apply: a
+  window over the skipped hour ends an hour of real time earlier, one over the hour that comes
+  twice an hour later.
+- Nothing else in a quote changes: statuses, amounts, lines and totals are as before. Code that
+  compares a whole outcome of a rule with `hours` or a `validUntil` with `deepEqual` sees the new
+  field.
+- The example prints it: `happy-hour  applied (until Mon 19:00)`.
+
 ## 0.21.0 – 2026-12-30
 
 - `RuleOutcome.startsAt`: a rule that is `notValidNow` says from when it is on, as an ISO 8601
