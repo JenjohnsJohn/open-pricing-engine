@@ -38,7 +38,9 @@ describe('hours', () => {
     const quote = price([beer], [withHours(weekdayEvening)], {
       at: new Date('2026-06-15T16:59:00Z'),
     });
-    assert.deepEqual(quote.rules, [{ ruleId: 'happy', status: 'notValidNow', amount: 0 }]);
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'happy', status: 'notValidNow', amount: 0, startsAt: '2026-06-15T17:00:00.000Z' },
+    ]);
     assert.equal(quote.total, 1000);
   });
 
@@ -148,7 +150,9 @@ describe('hours', () => {
     const late = price([beer], [rule], { at: new Date('2026-06-15T22:10:00Z') });
     const early = price([beer], [rule], { at: new Date('2026-06-15T20:10:00Z') });
     assert.equal(late.total, 900);
-    assert.deepEqual(early.rules, [{ ruleId: 'late', status: 'notValidNow', amount: 0 }]);
+    assert.deepEqual(early.rules, [
+      { ruleId: 'late', status: 'notValidNow', amount: 0, startsAt: '2026-06-15T22:00:00.000Z' },
+    ]);
   });
 
   test('a rule without hours does not care about the time zone', () => {
