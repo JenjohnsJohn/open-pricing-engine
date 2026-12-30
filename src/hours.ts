@@ -106,24 +106,61 @@ export function nextOn(
   after: number,
   clock: (ms: number) => LocalTime,
 ): number | undefined {
+  return firstMinute(hours, after, clock, true);
+}
+
+/**
+ * The first moment after `after` (in milliseconds) at which none of the
+ * windows is on, read with `clock`, or `undefined` when the windows are on
+ * for 15 days on end. A whole minute, found the way `nextOn` finds its
+ * minute, with the ends of the windows in the place of their starts: two
+ * windows that touch or overlap are one stretch, and the first minute
+ * `inHours` says no to is the answer.
+ */
+export function nextOff(
+  hours: readonly WeekHours[],
+  after: number,
+  clock: (ms: number) => LocalTime,
+): number | undefined {
+  return firstMinute(hours, after, clock, false);
+}
+
+/** The first whole minute after `after` at which `inHours` answers `wanted`. */
+function firstMinute(
+  hours: readonly WeekHours[],
+  after: number,
+  clock: (ms: number) => LocalTime,
+  wanted: boolean,
+): number | undefined {
   const inWeek = (local: LocalTime): number => (local.day - 1) * minutesOfDay + local.minutes;
   const on = (weekMinute: number): boolean =>
     inHours(hours, {
       day: Math.floor(weekMinute / minutesOfDay) + 1,
       minutes: weekMinute % minutesOfDay,
     });
-  const starts = hours.flatMap((window) =>
-    (window.days ?? [1, 2, 3, 4, 5, 6, 7]).map(
-      (day) => (day - 1) * minutesOfDay + (window.from === undefined ? 0 : minutesOf(window.from)),
-    ),
+  // A stretch that is off ends at the start of a window, one that is on at the end of one.
+  const turns = hours.flatMap((window) =>
+    (window.days ?? [1, 2, 3, 4, 5, 6, 7]).map((day) => {
+      const midnight = (day - 1) * minutesOfDay;
+      const from = window.from === undefined ? 0 : minutesOf(window.from);
+      if (wanted) return midnight + from;
+      // As in `inHours`: no end is the end of the day, an end that is not after the start is
+      // on the next day.
+      if (window.until === undefined) return midnight + minutesOfDay;
+      const until = minutesOf(window.until);
+      return midnight + until + (until <= from ? minutesOfDay : 0);
+    }),
   );
   let moment = Math.floor(after / minute) * minute + minute;
   const end = moment + horizon;
   while (moment < end) {
     const now = inWeek(clock(moment));
-    if (on(now)) return moment;
-    // A stretch that is off ends at the start of a window, so the nearest start is the way.
-    const way = Math.min(...starts.map((start) => (start - now + minutesOfWeek) % minutesOfWeek));
+    if (on(now) === wanted) return moment;
+    // The nearest turn after this minute is the way, counted round the week. At the end of one
+    // window another may still be on, so a turn at this very minute is a week away.
+    const way = Math.min(
+      ...turns.map((turn) => ((turn - now - 1 + minutesOfWeek) % minutesOfWeek) + 1),
+    );
     const from = moment;
     const moved = (steps: number): boolean =>
       inWeek(clock(from + steps * minute)) !== (now + steps) % minutesOfWeek;
