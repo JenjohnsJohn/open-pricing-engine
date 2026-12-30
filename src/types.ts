@@ -338,6 +338,19 @@ export interface RuleOutcome {
    */
   missing?: Minor;
   /**
+   * Only with `notValidNow`: the moment from which the rule is on, as an ISO
+   * 8601 instant in UTC (`2026-12-21T16:00:00.000Z`). For a rule whose dates
+   * have not begun it is `validFrom`; for a rule outside its `hours` it is
+   * the start of the next window, to the minute, read in
+   * `PriceOptions.timeZone`; with both it is the first moment both hold. Not
+   * set for a rule that has ended, or whose hours do not come again before
+   * its `validUntil`.
+   *
+   * It says when the rule is on, not that it will take something off then:
+   * the cart is priced again at that moment.
+   */
+  startsAt?: string;
+  /**
    * Only with `applied` and `noEffect`, and only for the rules that count
    * units: how many more units bring the next step. That is the next tier of
    * `tieredPrice`, the next free units of `buyXGetY` and `cheapestFree`, the

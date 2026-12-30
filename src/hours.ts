@@ -28,6 +28,19 @@ const dayNumbers: Record<string, number> = {
  * zone data does the work, so daylight saving time is followed.
  */
 export function localTime(at: Date, timeZone: string): LocalTime {
+  if (Number.isNaN(at.getTime())) {
+    wallClock(timeZone);
+    throw new PricingError('at is not a date');
+  }
+  return wallClock(timeZone)(at.getTime());
+}
+
+/**
+ * A reader of the clock on the wall in one time zone: give it a moment in
+ * milliseconds and it answers with the local time. The formatter behind it
+ * is made once, so it is the thing to use for more than one moment.
+ */
+export function wallClock(timeZone: string): (ms: number) => LocalTime {
   let format: Intl.DateTimeFormat;
   try {
     format = new Intl.DateTimeFormat('en-US', {
@@ -40,15 +53,16 @@ export function localTime(at: Date, timeZone: string): LocalTime {
   } catch {
     throw new PricingError(`timeZone is not a time zone the runtime knows: ${String(timeZone)}`);
   }
-  if (Number.isNaN(at.getTime())) throw new PricingError('at is not a date');
-  const part = (type: string): string =>
-    format.formatToParts(at).find((p) => p.type === type)?.value ?? '';
-  const day = dayNumbers[part('weekday')];
-  const minutes = Number(part('hour')) * 60 + Number(part('minute'));
-  if (day === undefined || !Number.isInteger(minutes)) {
-    throw new PricingError(`the local time in ${timeZone} could not be read`);
-  }
-  return { day, minutes };
+  return (ms) => {
+    const parts = format.formatToParts(ms);
+    const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? '';
+    const day = dayNumbers[part('weekday')];
+    const minutes = Number(part('hour')) * 60 + Number(part('minute'));
+    if (day === undefined || !Number.isInteger(minutes)) {
+      throw new PricingError(`the local time in ${timeZone} could not be read`);
+    }
+    return { day, minutes };
+  };
 }
 
 /** Whether a local time is inside one of the windows. */
@@ -65,6 +79,69 @@ export function inHours(hours: readonly WeekHours[], local: LocalTime): boolean 
     if (until <= from) return (on(day) && minutes >= from) || (on(dayBefore) && minutes < until);
     return on(day) && minutes >= from && minutes < until;
   });
+}
+
+const minute = 60_000;
+const minutesOfDay = 1440;
+const minutesOfWeek = 7 * minutesOfDay;
+/** Far enough for a window that the change of the clocks skips once: it comes a week later. */
+const horizon = 15 * minutesOfDay * minute;
+
+/**
+ * The first moment after `after` (in milliseconds) at which one of the
+ * windows is on, read with `clock`, or `undefined` when none comes within 15
+ * days. It is a whole minute, since the windows are. `after` itself is not
+ * looked at.
+ *
+ * Between two changes of the clock, local time moves with the moment, so
+ * the way to the next start of a window is counted on the week and not
+ * walked minute by minute. Where the clock at the moment found is not the
+ * one that was counted on, the clocks were changed on the way: the search
+ * goes to the minute of the change and counts again from there. That keeps
+ * the answer the first minute `inHours` says yes to, also on the two nights
+ * of the year on which a local time is skipped or comes twice.
+ */
+export function nextOn(
+  hours: readonly WeekHours[],
+  after: number,
+  clock: (ms: number) => LocalTime,
+): number | undefined {
+  const inWeek = (local: LocalTime): number => (local.day - 1) * minutesOfDay + local.minutes;
+  const on = (weekMinute: number): boolean =>
+    inHours(hours, {
+      day: Math.floor(weekMinute / minutesOfDay) + 1,
+      minutes: weekMinute % minutesOfDay,
+    });
+  const starts = hours.flatMap((window) =>
+    (window.days ?? [1, 2, 3, 4, 5, 6, 7]).map(
+      (day) => (day - 1) * minutesOfDay + (window.from === undefined ? 0 : minutesOf(window.from)),
+    ),
+  );
+  let moment = Math.floor(after / minute) * minute + minute;
+  const end = moment + horizon;
+  while (moment < end) {
+    const now = inWeek(clock(moment));
+    if (on(now)) return moment;
+    // A stretch that is off ends at the start of a window, so the nearest start is the way.
+    const way = Math.min(...starts.map((start) => (start - now + minutesOfWeek) % minutesOfWeek));
+    const from = moment;
+    const moved = (steps: number): boolean =>
+      inWeek(clock(from + steps * minute)) !== (now + steps) % minutesOfWeek;
+    if (!moved(way)) {
+      moment += way * minute;
+      continue;
+    }
+    // The first minute on which the clock is not where it was counted to be.
+    let low = 0;
+    let high = way;
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if (moved(middle)) high = middle;
+      else low = middle;
+    }
+    moment += high * minute;
+  }
+  return undefined;
 }
 
 /** Throws a `PricingError` for hours `inHours` cannot work with. `name` says whose they are. */

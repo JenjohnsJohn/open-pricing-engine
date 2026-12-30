@@ -448,6 +448,25 @@ Outside its hours a rule reports `notValidNow` and takes nothing off, exactly as
 dates; a rule with dates and hours needs both. Nothing else changes for it: an `exclusive` rule
 that is off blocks nothing.
 
+A rule that is off also says from when it is on, as `startsAt`:
+
+```ts
+const quote = price(lines, rules, {
+  at: new Date('2026-12-21T09:00:00+01:00'), // a Monday morning
+  timeZone: 'Europe/Berlin',
+});
+quote.rules.find((outcome) => outcome.ruleId === 'happy-hour');
+// { ruleId: 'happy-hour', status: 'notValidNow', amount: 0, startsAt: '2026-12-21T16:00:00.000Z' }
+```
+
+That is 17:00 in Berlin, written as an instant in UTC, so the shop can show "happy hour from
+17:00" in whatever zone and words it likes ([`example/order.ts`](example/order.ts) prints
+`on from Mon 17:00`). For a rule outside its hours it is the start of the next window, to the
+minute; for a rule whose dates have not begun it is `validFrom`; with both it is the first moment
+both hold. A rule that has ended has no `startsAt`, and neither has one whose hours do not come
+again before its `validUntil`. It says when the rule is on, not what it will take off then:
+price the cart at that moment for the amounts.
+
 ## Options
 
 ```ts
@@ -513,7 +532,8 @@ interface Quote {
                            // taxRate, net, tax, gross
   rules: RuleOutcome[];    // one per rule: applied | notValidNow | noEffect | belowMinimum | blocked
                            // with its amount; below a `minAmount` also `missing`,
-                           // for a rule that counts units also `next`
+                           // for a rule that counts units also `next`,
+                           // for a rule that is off also `startsAt`
   listTotal: number;
   discountTotal: number;
   netTotal: number;
@@ -786,7 +806,9 @@ Which of the two is right is a question for the shop's terms, not for the engine
   that are on. When the clocks change, a local time that is skipped never comes and one that
   comes twice is on both times: a window from 02:00 to 03:00 is not on at all on the night the
   clocks go forward in Berlin, and on for two hours on the night they go back
-  (`test/clock-change.test.ts`).
+  (`test/clock-change.test.ts`). `startsAt` follows that: a window that starts in the skipped
+  hour starts when the hour is over, and one that lies inside it is named a week later. It looks
+  15 days ahead, which is enough for every window of a week.
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
