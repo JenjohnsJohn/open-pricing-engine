@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.0 – 2026-12-30
+
+- `RuleOutcome.startsAt`: a rule that is `notValidNow` says from when it is on, as an ISO 8601
+  instant in UTC (`2026-12-21T16:00:00.000Z`). For a rule outside its `hours` it is the start of
+  the next window, to the minute, read in the option `timeZone`; for a rule whose dates have not
+  begun it is `validFrom`; with both it is the first moment both hold. That is enough for "happy
+  hour from 17:00" without reading the rule's windows a second time in the shop.
+- A rule that has ended has no `startsAt`, and neither has one whose hours do not come again
+  before its `validUntil`.
+- When the clocks change, the answer is the first minute at which the rule would apply: a window
+  that starts in the skipped hour starts when the hour is over, one that lies inside it comes a
+  week later, and in the hour that comes twice the first time counts.
+- Nothing else in a quote changes: statuses, amounts, lines and totals are as before. Code that
+  compares a whole `notValidNow` outcome with `deepEqual` sees the new field.
+- The example prints it: `happy-hour  notValidNow (on from Mon 17:00)`.
+
 ## 0.20.0 – 2026-12-26
 
 - `validateRules` reports a sku that is in `skus` and in `exceptSkus` of one target, and a tag
