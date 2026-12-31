@@ -83,3 +83,12 @@ export function roundToStep(amount: Minor, step: number, mode: StepRounding = 'n
   }
   return rounded;
 }
+
+/** Throws for a `cashRounding` that cannot be used: a wrong step or an unknown mode. */
+export function checkCashRounding(cash: { step: number; mode?: StepRounding }): void {
+  assertWhole(cash.step, 'cashRounding.step', 1);
+  const mode: unknown = cash.mode;
+  if (mode !== undefined && mode !== 'nearest' && mode !== 'down' && mode !== 'up') {
+    throw new PricingError(`cashRounding.mode must be nearest, down or up, got ${String(mode)}`);
+  }
+}
