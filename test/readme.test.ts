@@ -4,10 +4,11 @@ import { describe, test } from 'node:test';
 
 import { price, type Rule, refund, roundToStep } from '../src/index.js';
 
-// The values the README prints next to its code in "Close to an offer" and "Refunds". Each test
-// prices the cart of one code block and compares the result with what the comment in that block
-// says, read from the README itself – so a number there cannot go stale without a test failing.
-// The carts and rules are written here a second time; the tests check that the block has them.
+// The values the README prints in "Tax rounding", "Cash rounding", "Close to an offer" and
+// "Refunds". Each test prices the cart of one code block or table and compares the result with
+// what the README says there, read from the README itself – so a number there cannot go stale
+// without a test failing. The carts and rules are written here a second time; where the README
+// has them in a code block, the tests check that the block has them.
 const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
 
 /** The text from a heading to the next heading of the same level or of one above it. */
@@ -308,5 +309,122 @@ describe('README, "Refunds"', () => {
       ),
     );
     assert.ok(prose.includes(`two cost ${euros(2 * 280)} on the menu`));
+  });
+});
+
+describe('README, "Tax rounding"', () => {
+  const text = section('### Tax rounding');
+  const prose = flat(text);
+  // Three rolls as three lines: with one line of three, 'line' would round once as well.
+  const rolls = [1, 2, 3].map((n) => ({ sku: `roll-${n}`, unitPrice: 99, quantity: 1 }));
+  const taxOf = (taxRounding: 'line' | 'rate'): number =>
+    price(rolls, [], { defaultTaxRate: 1900, taxRounding }).taxTotal;
+
+  /** The cells of the table row that starts with `` `'<name>'` ``. */
+  function row(name: string): string[] {
+    const found = text.split('\n').filter((line) => line.startsWith(`| \`'${name}'\` |`));
+    assert.equal(found.length, 1, `${found.length} table rows for '${name}'`);
+    return (found[0] ?? '')
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+  }
+
+  test('the sentence above the table names the price and the rate of the rows', () => {
+    assert.ok(prose.includes(`Three rolls at ${euros(99)} net with 19 % tax:`));
+  });
+
+  test("the row of 'line': the tax of one roll, three times", () => {
+    const one = price(rolls.slice(0, 1), [], { defaultTaxRate: 1900 }).taxTotal;
+    const [, how, tax] = row('line');
+    assert.equal(tax, euros(taxOf('line')));
+    assert.equal(how, `${euros(99)} × 19 % = 0.1881 → ${euros(one)}, three times`);
+    assert.equal(taxOf('line'), 3 * one);
+    // 'line' is the default.
+    assert.equal(price(rolls, [], { defaultTaxRate: 1900 }).taxTotal, taxOf('line'));
+  });
+
+  test("the row of 'rate': the tax of the three together, once", () => {
+    const quote = price(rolls, [], { defaultTaxRate: 1900, taxRounding: 'rate' });
+    const [, how, tax] = row('rate');
+    assert.equal(tax, euros(quote.taxTotal));
+    assert.equal(how, `${euros(quote.netTotal)} × 19 % = 0.5643 → ${euros(quote.taxTotal)}, once`);
+    // "`taxes` shows exactly the rate applied to its total", and the lines carry the split.
+    assert.deepEqual(quote.taxes, [{ rate: 1900, net: 297, tax: 56 }]);
+    assert.equal(
+      quote.lines.reduce((sum, line) => sum + line.tax, 0),
+      quote.taxTotal,
+    );
+  });
+
+  test('the two rows differ, so the table shows a difference', () => {
+    assert.notEqual(taxOf('line'), taxOf('rate'));
+  });
+
+  test("with taxMode 'inclusive' the total is the same, the split is not", () => {
+    assert.ok(
+      prose.includes("With `taxMode: 'inclusive'` the total does not change between the two"),
+    );
+    // The same rolls at 0.99 with the tax in the price: 0.16 three times, or 0.47 once.
+    const inclusive = (taxRounding: 'line' | 'rate') =>
+      price(rolls, [], { defaultTaxRate: 1900, taxMode: 'inclusive', taxRounding });
+    const [line, rate] = [inclusive('line'), inclusive('rate')];
+    assert.equal(line.total, 297);
+    assert.equal(rate.total, 297);
+    assert.deepEqual([line.netTotal, line.taxTotal], [249, 48]);
+    assert.deepEqual([rate.netTotal, rate.taxTotal], [250, 47]);
+  });
+});
+
+describe('README, "Cash rounding"', () => {
+  const text = section('### Cash rounding');
+  const prose = flat(text);
+
+  test('the section has its one code block', () => {
+    assert.equal(blocks(text).length, 1);
+  });
+
+  test('the block: total, payable and rounding of one quote', () => {
+    const block = blockWith(text, 'cashRounding: { step: 5 }');
+    assert.ok(block.includes('const quote = price(lines, rules, { cashRounding: { step: 5 } });'));
+    const said = (field: string): number =>
+      Number.parseInt(commentAfter(block, `quote.${field};`), 10);
+    // The block does not say which cart; any cart with the total it prints will do.
+    const quote = price([{ sku: 'lunch', unitPrice: said('total'), quantity: 1 }], [], {
+      cashRounding: { step: 5 },
+    });
+    assert.equal(quote.total, said('total'));
+    assert.equal(quote.payable, said('payable'));
+    assert.equal(quote.rounding, said('rounding'));
+    assert.equal(said('rounding'), said('payable') - said('total'));
+    assert.ok(commentAfter(block, 'quote.rounding;').includes('payable - total'));
+    // The sentence above the block has the same two amounts.
+    const paid = `a total of ${euros(quote.total)} is paid as ${euros(quote.payable)} in cash`;
+    assert.ok(prose.includes(`${paid} and as ${euros(quote.total)} by card`));
+  });
+
+  test('the modes, and the amount exactly between two multiples', () => {
+    assert.ok(prose.includes("`mode` is `'nearest'` (default), `'down'` or `'up'`"));
+    const [, amount, result, step] =
+      /\((\d+) becomes (\d+) at step (\d+)\)/.exec(prose)?.map(Number) ?? [];
+    assert.ok(amount !== undefined && result !== undefined && step !== undefined);
+    assert.equal(step % 2, 0);
+    assert.equal(amount % step, step / 2);
+    assert.equal(roundToStep(amount, step), result);
+    assert.equal(roundToStep(amount, step, 'nearest'), result);
+    assert.equal(roundToStep(amount, step, 'up'), result);
+    assert.equal(roundToStep(amount, step, 'down'), result - step);
+  });
+
+  test('`roundToStep` on its own gives what the quote gives', () => {
+    assert.ok(prose.includes('`roundToStep(amount, step, mode?)` is the same rounding on its own'));
+    for (const mode of ['nearest', 'down', 'up'] as const) {
+      for (let total = 1115; total <= 1125; total++) {
+        const quote = price([{ sku: 'lunch', unitPrice: total, quantity: 1 }], [], {
+          cashRounding: { step: 5, mode },
+        });
+        assert.equal(quote.payable, roundToStep(total, 5, mode));
+      }
+    }
   });
 });
