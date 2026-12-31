@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import { cart, receipt, rules } from '../example/order.js';
-import { parseRules, price, validateRules } from '../src/index.js';
+import { parseRules, price, refund, roundToStep, validateRules } from '../src/index.js';
 
 // The text `npm run example` prints. A change to the engine that moves a cent of the example
 // shows up here, and the example cannot stop working without a test failing.
@@ -46,6 +47,10 @@ const morning = [
   '',
   'Refund for 2 x beans-250g: 18.28 EUR',
   '  contains 7 % tax: 1.20 EUR on 17.08 EUR',
+  '  in cash: 18.30 EUR (rounding 0.02 EUR)',
+  'Refund for 1 more beans-250g: 9.13 EUR',
+  '  contains 7 % tax: 0.59 EUR on 8.54 EUR',
+  '  in cash: 9.10 EUR (rounding -0.03 EUR)',
 ].join('\n');
 
 const happyHour = [
@@ -89,6 +94,10 @@ const happyHour = [
   '',
   'Refund for 2 x beans-250g: 18.25 EUR',
   '  contains 7 % tax: 1.19 EUR on 17.06 EUR',
+  '  in cash: 18.25 EUR (rounding 0.00 EUR)',
+  'Refund for 1 more beans-250g: 9.12 EUR',
+  '  contains 7 % tax: 0.60 EUR on 8.52 EUR',
+  '  in cash: 9.10 EUR (rounding -0.02 EUR)',
 ].join('\n');
 
 const options = { taxMode: 'inclusive', timeZone: 'Europe/Berlin' } as const;
@@ -213,6 +222,146 @@ describe('the example', () => {
       const gross = quote.lines.reduce((sum, line) => sum + line.gross, 0);
       assert.equal(gross, quote.total);
       assert.equal(quote.listTotal - quote.discountTotal, quote.total);
+    }
+  });
+});
+
+// The two refunds at the end of the receipt, made the way example/order.ts makes them.
+const cashRounding = { step: 5 };
+const beansLine = cart.findIndex((line) => line.sku === 'beans-250g');
+
+function refundsAt(at: string) {
+  const quote = price(cart, rules, { ...options, at: new Date(at) });
+  const beans = refund(quote, [{ line: beansLine, quantity: 2 }], { cashRounding });
+  const third = refund(quote, [{ line: beansLine, quantity: 1, returnedBefore: 2 }], {
+    cashRounding,
+    refundedBefore: beans.total,
+  });
+  return { quote, beans, third };
+}
+
+const euro = (minor: number): string => `${(minor / 100).toFixed(2)} EUR`;
+
+describe('the refunds of the example', () => {
+  const moments = [
+    { at: '2026-12-21T09:00:00+01:00', text: morning },
+    { at: '2026-12-21T17:30:00+01:00', text: happyHour },
+  ];
+
+  test('the receipt prints what refund answers', () => {
+    for (const { at, text } of moments) {
+      const { beans, third } = refundsAt(at);
+      assert.ok(
+        text.includes(
+          `Refund for 2 x beans-250g: ${euro(beans.total)}\n` +
+            `  contains 7 % tax: ${euro(beans.taxes[0]?.tax ?? -1)} on ` +
+            `${euro(beans.taxes[0]?.net ?? -1)}\n` +
+            `  in cash: ${euro(beans.payable ?? -1)} (rounding ${euro(beans.rounding ?? -1)})\n`,
+        ),
+      );
+      assert.ok(
+        text.endsWith(
+          `Refund for 1 more beans-250g: ${euro(third.total)}\n` +
+            `  contains 7 % tax: ${euro(third.taxes[0]?.tax ?? -1)} on ` +
+            `${euro(third.taxes[0]?.net ?? -1)}\n` +
+            `  in cash: ${euro(third.payable ?? -1)} (rounding ${euro(third.rounding ?? -1)})`,
+        ),
+      );
+    }
+  });
+
+  test('the two amounts in cash are the rounded sum of the two refunds', () => {
+    for (const { at } of moments) {
+      const { beans, third } = refundsAt(at);
+      assert.equal(
+        (beans.payable ?? 0) + (third.payable ?? 0),
+        roundToStep(beans.total + third.total, 5),
+      );
+      assert.equal((beans.payable ?? 0) % 5, 0);
+      assert.equal((third.payable ?? 0) % 5, 0);
+    }
+  });
+
+  test('in the morning, rounding each refund on its own would hand out five cents more', () => {
+    const { beans, third } = refundsAt('2026-12-21T09:00:00+01:00');
+    assert.equal(beans.total, 1828);
+    assert.equal(third.total, 913);
+    assert.equal(roundToStep(beans.total, 5) + roundToStep(third.total, 5), 2745);
+    assert.equal((beans.payable ?? 0) + (third.payable ?? 0), 2740);
+    // Without `refundedBefore` the third bag is rounded on its own again.
+    const { quote } = refundsAt('2026-12-21T09:00:00+01:00');
+    const alone = refund(quote, [{ line: beansLine, quantity: 1, returnedBefore: 2 }], {
+      cashRounding,
+    });
+    assert.equal(alone.total, third.total);
+    assert.equal(alone.payable, 915);
+  });
+
+  test('the totals and the tax are those of a refund without options', () => {
+    for (const { at } of moments) {
+      const { quote, beans, third } = refundsAt(at);
+      const plain = refund(quote, [{ line: beansLine, quantity: 2 }]);
+      assert.equal(plain.payable, undefined);
+      assert.equal(beans.total, plain.total);
+      assert.deepEqual(beans.lines, plain.lines);
+      assert.deepEqual(beans.taxes, plain.taxes);
+      const plainThird = refund(quote, [{ line: beansLine, quantity: 1, returnedBefore: 2 }]);
+      assert.equal(third.total, plainThird.total);
+      assert.deepEqual(third.taxes, plainThird.taxes);
+    }
+  });
+
+  test('all five bags back in three parts: in cash, the rounded cost of the line', () => {
+    for (const { at } of moments) {
+      const { quote, beans, third } = refundsAt(at);
+      const rest = refund(quote, [{ line: beansLine, quantity: 2, returnedBefore: 3 }], {
+        cashRounding,
+        refundedBefore: beans.total + third.total,
+      });
+      const cost = quote.lines[beansLine]?.gross ?? -1;
+      assert.equal(beans.total + third.total + rest.total, cost);
+      assert.equal(
+        (beans.payable ?? 0) + (third.payable ?? 0) + (rest.payable ?? 0),
+        roundToStep(cost, 5),
+      );
+    }
+  });
+});
+
+describe('the receipt in the README', () => {
+  // The block under "npm run example": its lines, with `...` for what is left out.
+  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+  const start = readme.indexOf('```text', readme.indexOf('npm run example\n```'));
+  const block = readme.slice(start + '```text\n'.length, readme.indexOf('\n```', start + 1));
+  const lines = block.split('\n');
+
+  test('is found and has the total, the amount in cash and both refunds', () => {
+    assert.ok(start > 0);
+    assert.ok(lines.length > 10);
+    assert.ok(lines.some((line) => line.startsWith('Total ')));
+    assert.equal(lines.filter((line) => line.startsWith('  in cash: ')).length, 3);
+    assert.equal(lines.filter((line) => line.startsWith('Refund for ')).length, 2);
+  });
+
+  test('every line of it is a line of the receipt of 17:30, in that order', () => {
+    const printed = happyHour.split('\n');
+    let from = 0;
+    for (const line of lines) {
+      if (line === '...') continue;
+      const found = printed.indexOf(line, from);
+      assert.notEqual(found, -1, `not on the receipt, or not in this place: "${line}"`);
+      from = found + 1;
+    }
+  });
+
+  test('where nothing is left out, the lines follow each other on the receipt too', () => {
+    const printed = happyHour.split('\n');
+    for (let i = 1; i < lines.length; i += 1) {
+      const before = lines[i - 1] ?? '';
+      const line = lines[i] ?? '';
+      if (before === '...' || line === '...') continue;
+      const at = printed.indexOf(before);
+      assert.equal(printed[at + 1], line, `"${line}" does not follow "${before}"`);
     }
   });
 });
