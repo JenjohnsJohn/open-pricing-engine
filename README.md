@@ -910,10 +910,11 @@ npm run schema  # write schema/rules.schema.json again after changing a rule kin
 
 Node 22 or newer. Issues and pull requests are welcome.
 
-The values printed next to the code under [Close to an offer](#close-to-an-offer) and
-[Refunds](#refunds) are read from this file by [`test/readme.test.ts`](test/readme.test.ts) and
-compared with what the engine answers, and the receipt under [Example](#example) by
-[`test/example.test.ts`](test/example.test.ts). The other code blocks are not checked yet.
+The values printed under [Tax rounding](#tax-rounding), [Cash rounding](#cash-rounding),
+[Close to an offer](#close-to-an-offer) and [Refunds](#refunds) are read from this file by
+[`test/readme.test.ts`](test/readme.test.ts) and compared with what the engine answers, and the
+receipt under [Example](#example) by [`test/example.test.ts`](test/example.test.ts). The other
+code blocks are not checked yet.
 
 ## Licence
 
