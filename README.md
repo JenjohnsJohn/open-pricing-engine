@@ -542,7 +542,8 @@ between what is owed and what the coins allow, so it has no tax rate. Price the 
 option, or ignore the two fields, when the customer pays by card after all.
 
 `roundToStep(amount, step, mode?)` is the same rounding on its own, for an amount that does not
-come from a quote – a refund paid out in cash, for example: `roundToStep(back.total, 5)`.
+come from a quote. A refund paid out in cash has its own option, so that several refunds of one
+order add up to what was paid: see [Refunds](#refunds).
 
 ## The quote
 
@@ -731,6 +732,45 @@ it, the refunds of a line add up to exactly what the line cost, however the retu
 and returning everything gives back `quote.total`. The tests check that for both tax modes and
 both ways of rounding tax.
 
+An order that was paid in cash is paid back in cash, and the coins have to add up as well. The
+coffees and the cake below cost 11.22 and were paid as 11.20. Rounded one by one, the three
+refunds would be 3.50, 3.50 and 4.25 – five cents more than the customer paid. With
+`cashRounding` and the total of the earlier refunds, each refund says what is handed back:
+
+```ts
+const cashRounding = { step: 5 };
+const quote = price(
+  [
+    { sku: 'coffee', unitPrice: 349, quantity: 2 },
+    { sku: 'cake', unitPrice: 424, quantity: 1 },
+  ],
+  [],
+  { cashRounding },
+);                             // total 1122, payable 1120
+
+const first = refund(quote, [{ line: 0, quantity: 1 }], { cashRounding });
+// total 349, payable 350, rounding 1
+const second = refund(quote, [{ line: 0, quantity: 1, returnedBefore: 1 }], {
+  cashRounding,
+  refundedBefore: 349,         // first.total
+});
+// total 349, payable 350, rounding 1
+const third = refund(quote, [{ line: 1, quantity: 1 }], {
+  cashRounding,
+  refundedBefore: 698,         // first.total + second.total
+});
+// total 424, payable 420, rounding -4
+```
+
+`payable` is what the refunds of the order come to in cash after this one, less what they came to
+before it: 3.50, then 7.00 for 6.98, then 11.20 for 11.22. So the payouts of an order are always
+the rounded sum of its refunds, and `quote.payable` once everything is back. One payout can
+differ from its own total by almost a step, and a very small one can be nothing (3 cents after 3
+cents, at step 5, are paid as 5 and 0). `refundedBefore` is the sum of the earlier `total`s, not
+of what was handed out; like `returnedBefore` it comes from the order. More than the quote's
+total throws. Lines, tax and `total` are the same with and without the option, so the books do
+not see the coins.
+
 `refund` reads the quote and nothing else, so keep the quote with the order – the rules of that
 day may be gone when the parcel comes back. More units than a line has, a line twice in one call
 or a position the quote does not have throw a `PricingError`.
@@ -780,6 +820,10 @@ Which of the two is right is a question for the shop's terms, not for the engine
   them. That answer never needs the rules again, never turns negative and adds up to the total.
   Undoing an offer is a second pricing of the kept cart, which `price` already does; the engine
   does not pick between the two.
+- **Cash refunds are rounded as a running sum.** A refund in cash is the rounded sum of the
+  refunds so far, less the rounded sum before it – the way the units of a line are cut. Rounding
+  each refund on its own is closer to its own amount, but three returns could then pay out more
+  than the customer paid, or less. The price is that one payout can be off by almost a step.
 - **Hours are wall-clock time in one zone per call.** A happy hour is a promise about the clock
   in the shop, so `hours` are not instants and carry no offset; the zone comes with the call and
   the runtime's time zone data follows daylight saving time. The default is UTC, not the zone of
@@ -820,10 +864,11 @@ Which of the two is right is a question for the shop's terms, not for the engine
   not one slot with `count: 2`: every matching line fills the first of them.
 - `refund` knows the units of a line as equal: it cannot say which of three espressi was the free
   one. It also does not remember earlier refunds; `returnedBefore` comes from the order.
-- `cashRounding` rounds one total. It does not know how a customer pays, and it does not make
-  rounded refunds add up: two partial refunds, each rounded to five cents, can differ from the
-  rounded payment by a few cents. Whether cash is rounded at all, and to which side, is a rule
-  of the country, not of this package.
+- `cashRounding` rounds one total. It does not know how a customer pays. Refunds in cash add up
+  to the rounded payment when each call of `refund` gets `cashRounding` and `refundedBefore`;
+  refunds rounded on their own with `roundToStep` can differ from it by a few cents, and so can
+  refunds made with another step or mode than the payment. Whether cash is rounded at all, and
+  to which side, is a rule of the country, not of this package.
 - `hours` know the week, not the calendar: no public holidays, no "first Monday of the month", no
   exceptions for single dates. Use `validFrom` / `validUntil` for a date, or pass only the rules
   that are on. When the clocks change, a local time that is skipped never comes and one that
