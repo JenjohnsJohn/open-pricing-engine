@@ -30,11 +30,16 @@ of the file you edit (two spaces, single quotes, 100 columns).
   quote: adjustments sum to the line's discount, net plus tax is gross, the rule outcomes sum to
   the discount total. Call it in new engine tests.
 - **Any cart, any rules.** `test/mixed-rules.test.ts` prices carts from a generator with a fixed
-  seed under every rule kind at once and checks what holds for any quote. A new rule kind or
-  option goes into its generator (`makeRule`, `makeOptions`); the first test there fails until
-  every kind is reached. A test there that counts what it saw (`leftOut > 100`) fails when a
-  change to the generator stops producing the case, not when the engine is wrong: look at the
-  generator first.
+  seed under every rule kind at once and checks what holds for any quote. A new rule kind goes
+  into the generator in `test/carts.ts` (`makeRule`), a new option into `makeOptions` of the test
+  file; the first test there fails until every kind is reached. A test there that counts what it
+  saw (`leftOut > 100`) fails when a change to the generator stops producing the case, not when
+  the engine is wrong: look at the generator first.
+- **The nights the clocks change.** `test/clock-change-carts.test.ts` prices carts of the same
+  generator within five hours of a change of the clocks, in five time zones, and compares
+  `notValidNow`, `startsAt` and `endsAt` with a clock of its own: a table of each zone's offsets
+  in 2026, not the runtime's time zone data. A change to `src/hours.ts` or to the dates of a rule
+  has to keep it green; a zone or a year it does not know is a row in its table.
 - **No state and no clock.** `price` is a function of its arguments. Tests pass `options.at`.
 - **Refunds that add up.** `refund` reads a quote and nothing else. Whatever changes a quote line
   has to leave this true: the refunds of all units of a line are the line's net and tax
