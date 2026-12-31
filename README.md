@@ -50,7 +50,7 @@ A longer order is in [`example/order.ts`](example/order.ts): seven lines and ten
 a bundle, a gift, a second muffin at half price, a happy hour and a gift card that the offers for
 "everything" leave out. `npm run example` prices it
 twice, on a Monday at 09:00 and at 17:30, and prints both receipts with the tax they contain, the
-amount in cash, what every rule did and a refund:
+amount in cash, what every rule did and two refunds that are paid back in cash:
 
 ```sh
 npm install
@@ -64,14 +64,25 @@ npm run example
       happy-hour         -1.04 EUR
       over-50-euro       -0.32 EUR
 ...
-Total 58.83 EUR (discounts 32.97 EUR)
+Total 78.83 EUR (discounts 32.97 EUR)
+  contains 0 % tax: 0.00 EUR on 20.00 EUR
   contains 7 % tax: 3.59 EUR on 51.42 EUR
   contains 19 % tax: 0.61 EUR on 3.21 EUR
-  in cash: 58.85 EUR (rounding 0.02 EUR)
+  in cash: 78.85 EUR (rounding 0.02 EUR)
+...
+Refund for 2 x beans-250g: 18.25 EUR
+  contains 7 % tax: 1.19 EUR on 17.06 EUR
+  in cash: 18.25 EUR (rounding 0.00 EUR)
+Refund for 1 more beans-250g: 9.12 EUR
+  contains 7 % tax: 0.60 EUR on 8.52 EUR
+  in cash: 9.10 EUR (rounding -0.02 EUR)
 ```
 
+The second refund is given the total of the first as `refundedBefore`, so the two amounts in cash
+are the rounded sum of the two refunds: 27.35 for 27.37 (see [Refunds](#refunds)).
+
 The whole text of both receipts is in [`test/example.test.ts`](test/example.test.ts), so the
-example is tested like the rest.
+example is tested like the rest. The lines above are checked against it as well.
 
 ## Rules
 
