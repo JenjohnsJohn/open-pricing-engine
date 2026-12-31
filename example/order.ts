@@ -1,6 +1,6 @@
 // A small café order and the ten rules of the shop. `receipt` prices the order at a moment and
 // gives the text a till would show; checkout.ts prints it, test/example.test.ts holds the text.
-import { price, refund, type CartLine, type Rule } from '../src/index.js';
+import { price, refund, type CartLine, type Refund, type Rule } from '../src/index.js';
 
 export const cart: CartLine[] = [
   { sku: 'espresso', unitPrice: 280, quantity: 3, tags: ['drinks'], taxRate: 1900 },
@@ -152,12 +152,32 @@ export function receipt(at: Date): string {
     out.push(`  ${outcome.ruleId.padEnd(18)} ${outcome.status}${missing}${more}${from}${until}`);
   }
 
-  // Two bags of beans come back. They are refunded at what they cost in this quote.
-  const back = refund(quote, [{ line: 2, quantity: 2 }]);
+  // Two bags of beans come back. They are refunded at what they cost in this quote, and in cash
+  // the customer gets an amount the till has coins for.
+  const cashRounding = { step: 5 };
+  const beans = refund(quote, [{ line: 2, quantity: 2 }], { cashRounding });
   out.push('');
-  out.push(`Refund for 2 x beans-250g: ${euro(back.total)}`);
+  out.push(`Refund for 2 x beans-250g: ${euro(beans.total)}`);
+  refundDetails(out, beans);
+
+  // Later a third bag comes back. `returnedBefore` says that two of the line are back already,
+  // `refundedBefore` what they were refunded at - the total, not the coins. The amount in cash
+  // is then what brings the two payouts to the rounded sum of the two refunds.
+  const third = refund(quote, [{ line: 2, quantity: 1, returnedBefore: 2 }], {
+    cashRounding,
+    refundedBefore: beans.total,
+  });
+  out.push(`Refund for 1 more beans-250g: ${euro(third.total)}`);
+  refundDetails(out, third);
+  return out.join('\n');
+}
+
+/** The tax a refund contains and, when it was asked for, what is handed back in cash. */
+function refundDetails(out: string[], back: Refund): void {
   for (const tax of back.taxes) {
     out.push(`  contains ${tax.rate / 100} % tax: ${euro(tax.tax)} on ${euro(tax.net)}`);
   }
-  return out.join('\n');
+  if (back.payable !== undefined && back.rounding !== undefined) {
+    out.push(`  in cash: ${euro(back.payable)} (rounding ${euro(back.rounding)})`);
+  }
 }
