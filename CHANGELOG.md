@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.23.0 – 2026-12-31
+
+- `refund` takes options: `refund(quote, returned, { cashRounding, refundedBefore })`. With
+  `cashRounding` the refund also says what is `payable` in cash and the `rounding`, as a quote
+  does. `refundedBefore` is the sum of the `total`s of the earlier refunds of the quote.
+- The amount in cash is the rounded sum of the refunds after this one, less the rounded sum
+  before it. The payouts of an order therefore add up to the rounded sum of its refunds, and to
+  `quote.payable` once everything is back – however the returns are split. Rounded one by one
+  with `roundToStep`, three refunds of an order of 11.22 that was paid as 11.20 came to 11.25.
+- One payout can differ from its own `total` by almost a step, and a very small one can be 0.
+  `payable` is never negative and always a multiple of the step.
+- `refundedBefore` is checked with or without `cashRounding`: it has to be a whole number of at
+  least 0, and together with the refund it must not be more than `quote.total`; otherwise a
+  `PricingError`. A wrong `cashRounding` throws as it does in `price`.
+- A call without options answers as before: no `payable`, no `rounding`, same lines and totals.
+- New type `RefundOptions`; `Refund` has the two optional fields.
+
 ## 0.22.0 – 2026-12-30
 
 - `RuleOutcome.endsAt`: a rule that is on says from when it is off, as an ISO 8601 instant in
