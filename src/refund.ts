@@ -1,6 +1,12 @@
-import { assertWhole, divideRounded, PricingError } from './money.js';
+import {
+  assertWhole,
+  checkCashRounding,
+  divideRounded,
+  PricingError,
+  roundToStep,
+} from './money.js';
 import type { BasisPoints, Minor } from './money.js';
-import type { Quote, QuoteLine } from './types.js';
+import type { CashRounding, Quote, QuoteLine } from './types.js';
 
 /** Units of one quote line that come back. */
 export interface ReturnedUnits {
@@ -35,6 +41,36 @@ export interface Refund {
   total: Minor;
   /** Tax per rate, lowest rate first; rates with nothing to refund are not listed. */
   taxes: { rate: BasisPoints; net: Minor; tax: Minor }[];
+  /**
+   * Only with the option `cashRounding`: what is handed back in cash, a
+   * multiple of the step and never negative.
+   */
+  payable?: Minor;
+  /**
+   * Only with the option `cashRounding`: `payable - total`. It belongs to no
+   * line and no tax rate, and it is always less than one step.
+   */
+  rounding?: Minor;
+}
+
+export interface RefundOptions {
+  /**
+   * For a refund paid out in cash where the smallest coin is larger than the
+   * smallest unit: the refund also says what is `payable`. Give the step and
+   * mode the order was paid with.
+   *
+   * The amount is not `total` rounded on its own. It is what the refunds of
+   * the order come to in cash after this one, less what they came to before
+   * it, so the payouts of an order add up to the rounded sum of its refunds -
+   * and to `quote.payable` once everything is back.
+   */
+  cashRounding?: CashRounding;
+  /**
+   * The `total` of every earlier refund of this quote, added up; default 0.
+   * The totals, not what was handed out in cash. Together with this refund it
+   * must not be more than `quote.total`.
+   */
+  refundedBefore?: Minor;
 }
 
 /** What the first `units` of a line's `quantity` units cost, rounded half up. */
@@ -72,8 +108,19 @@ function refundLine(
  * Returning every unit of every line gives back `quote.total` exactly, in one
  * call or in several, as long as `returnedBefore` says what was refunded
  * earlier.
+ *
+ * With `options.cashRounding` the refund also carries what is handed back in
+ * cash; lines, tax and `total` stay as they are.
  */
-export function refund(quote: Quote, returned: readonly ReturnedUnits[]): Refund {
+export function refund(
+  quote: Quote,
+  returned: readonly ReturnedUnits[],
+  options: RefundOptions = {},
+): Refund {
+  const cash = options.cashRounding;
+  if (cash !== undefined) checkCashRounding(cash);
+  const refundedBefore = options.refundedBefore ?? 0;
+  assertWhole(refundedBefore, 'refundedBefore');
   const seen = new Set<number>();
   const lines: RefundLine[] = [];
   for (const [i, item] of returned.entries()) {
@@ -116,5 +163,21 @@ export function refund(quote: Quote, returned: readonly ReturnedUnits[]): Refund
   const taxes = [...byRate.values()]
     .filter((entry) => entry.net !== 0 || entry.tax !== 0)
     .sort((a, b) => a.rate - b.rate);
-  return { lines, netTotal, taxTotal, total: netTotal + taxTotal, taxes };
+  const total = netTotal + taxTotal;
+  if (refundedBefore + total > quote.total) {
+    throw new PricingError(
+      `refundedBefore: ${refundedBefore} refunded before and ${total} now are more than ` +
+        `the quote's total of ${quote.total}`,
+    );
+  }
+  const result: Refund = { lines, netTotal, taxTotal, total, taxes };
+  if (cash !== undefined) {
+    // Both amounts are rounded the same way, so the payouts of an order meet
+    // without a gap, like the pieces of a line above.
+    result.payable =
+      roundToStep(refundedBefore + total, cash.step, cash.mode) -
+      roundToStep(refundedBefore, cash.step, cash.mode);
+    result.rounding = result.payable - total;
+  }
+  return result;
 }

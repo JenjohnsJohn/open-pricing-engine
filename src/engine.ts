@@ -1,6 +1,7 @@
 import {
   allocate,
   assertWhole,
+  checkCashRounding,
   divideRounded,
   netOfGross,
   percentOf,
@@ -14,7 +15,6 @@ import type {
   BundlePriceRule,
   BundleSlotsRule,
   CartLine,
-  CashRounding,
   CartRule,
   CheapestFreeRule,
   GiftFromAmountRule,
@@ -777,14 +777,6 @@ function endsAt(
   const off = nextOff(rule.hours, time, clock);
   if (off === undefined) return until;
   return until === undefined ? off : Math.min(off, until);
-}
-
-function checkCashRounding(cash: CashRounding): void {
-  assertWhole(cash.step, 'cashRounding.step', 1);
-  const mode: unknown = cash.mode;
-  if (mode !== undefined && mode !== 'nearest' && mode !== 'down' && mode !== 'up') {
-    throw new PricingError(`cashRounding.mode must be nearest, down or up, got ${String(mode)}`);
-  }
 }
 
 /** The `rate` of a rule that has `free` units: 1 to 10000, since 0 would be a rule that does nothing. */
