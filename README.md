@@ -833,7 +833,9 @@ Which of the two is right is a question for the shop's terms, not for the engine
   hour starts when the hour is over, and one that lies inside it is named a week later. It looks
   15 days ahead, which is enough for every window of a week. `endsAt` follows it too: a window
   over the skipped hour ends an hour of real time earlier, one over the hour that comes twice an
-  hour later (`test/ends-at.test.ts`).
+  hour later (`test/ends-at.test.ts`). Whole carts are priced on those nights as well, in five
+  time zones, against a table of offsets that is written out in the test
+  (`test/clock-change-carts.test.ts`).
 - Tax rules are not legal advice: rates and rounding requirements differ by country.
 
 ## Roadmap
