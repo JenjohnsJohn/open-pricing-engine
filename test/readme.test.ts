@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
-import { price, type Rule, refund, roundToStep } from '../src/index.js';
+import { type CartLine, price, type Rule, refund, roundToStep } from '../src/index.js';
 
-// The values the README prints in "Tax rounding", "Cash rounding", "Close to an offer" and
-// "Refunds". Each test prices the cart of one code block or table and compares the result with
-// what the README says there, read from the README itself – so a number there cannot go stale
-// without a test failing. The carts and rules are written here a second time; where the README
-// has them in a code block, the tests check that the block has them.
+// The values the README prints in the first block of "Example", in "Tax rounding", "Cash rounding",
+// "Close to an offer" and "Refunds". Each test prices the cart of one code block or table and
+// compares the result with what the README says there, read from the README itself – so a number
+// there cannot go stale without a test failing. The carts and rules are written here a second
+// time; where the README has them in a code block, the tests check that the block has them.
 const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
 
 /** The text from a heading to the next heading of the same level or of one above it. */
@@ -75,6 +75,83 @@ const euros = (cents: number | undefined): string => ((cents ?? Number.NaN) / 10
 function hasAll(block: string, parts: string[]): void {
   for (const part of parts) assert.ok(block.includes(part), `the block does not have: ${part}`);
 }
+
+describe('README, "Example"', () => {
+  const text = section('## Example');
+  const cart: CartLine[] = [
+    { sku: 'espresso', unitPrice: 280, quantity: 3, tags: ['drinks'], taxRate: 1900 },
+    { sku: 'beans-250g', unitPrice: 1190, quantity: 5, tags: ['retail'], taxRate: 700 },
+  ];
+  const espresso = "{ id: '3-for-2-espresso', kind: 'buyXGetY', buy: 2, free: 1, ";
+  const rules: Rule[] = [
+    { id: '3-for-2-espresso', kind: 'buyXGetY', buy: 2, free: 1, target: { skus: ['espresso'] } },
+    { id: 'over-50-euro', kind: 'cartAmountOff', amount: 500, minAmount: 5000 },
+  ];
+  const quote = price(cart, rules, { taxMode: 'inclusive' });
+  const prose = flat(text);
+
+  test('the section has one `ts` block, with the cart, the rules and the call', () => {
+    assert.equal(blocks(text).length, 1);
+    hasAll(blockWith(text, 'const quote = price('), [
+      "import { price, type CartLine, type Rule } from 'open-pricing-engine';",
+      "{ sku: 'espresso', unitPrice: 280, quantity: 3, tags: ['drinks'], taxRate: 1900 },",
+      "{ sku: 'beans-250g', unitPrice: 1190, quantity: 5, tags: ['retail'], taxRate: 700 },",
+      `${espresso}target: { skus: ['espresso'] } },`,
+      "{ id: 'over-50-euro', kind: 'cartAmountOff', amount: 500, minAmount: 5000 },",
+      "const quote = price(cart, rules, { taxMode: 'inclusive' });",
+    ]);
+  });
+
+  test('`quote.total`', () => {
+    const block = blockWith(text, 'const quote = price(');
+    assert.equal(quote.total, Number(commentAfter(block, 'quote.total;')));
+    // With the tax in the prices, the total is the two lines' prices less the two offers.
+    assert.equal(quote.total, 3 * 280 + 5 * 1190 - 280 - 500);
+  });
+
+  test('`quote.lines[0].adjustments`: both rules, with the espressi\'s share of the 5.00', () => {
+    const block = blockWith(text, 'const quote = price(');
+    const said = literal(commentAfter(block, 'quote.lines[0].adjustments;'));
+    assert.deepEqual(quote.lines[0]?.adjustments, said);
+    // The block shows one line only; the rest of the cart offer is on the beans.
+    const shares = quote.lines.map(
+      (line) => line.adjustments.find((item) => item.ruleId === 'over-50-euro')?.amount ?? 0,
+    );
+    assert.equal(shares.length, 2);
+    assert.equal(
+      shares.reduce((sum, share) => sum + share, 0),
+      500,
+    );
+    assert.ok(prose.includes(`The other ${shares[1]} of the 500 are on the beans.`));
+  });
+
+  test('`quote.rules`: what each rule did, in the order of the rules', () => {
+    const block = blockWith(text, 'const quote = price(');
+    assert.deepEqual(quote.rules, literal(commentAfter(block, 'quote.rules;')));
+    assert.deepEqual(
+      quote.rules.map((outcome) => outcome.ruleId),
+      rules.map((rule) => rule.id),
+    );
+  });
+
+  test('the sentence about `next`: three more espressi, and then one more is free', () => {
+    const next = quote.rules[0]?.next;
+    assert.deepEqual(next, { units: 3, sku: 'espresso' });
+    assert.ok(prose.includes('`next` says that three more espressi bring the next free one'));
+    const free = (quantity: number): number => {
+      const lines = cart.map((line, at) => (at === 0 ? { ...line, quantity } : line));
+      const more = price(lines, rules, { taxMode: 'inclusive' });
+      return (more.rules[0]?.amount ?? 0) / 280;
+    };
+    assert.deepEqual([3, 4, 5, 6].map(free), [1, 1, 1, 2]);
+  });
+
+  test('the three comments are the only values the block prints', () => {
+    const block = blockWith(text, 'const quote = price(');
+    const printed = block.split('\n').filter((line) => /^quote\.[\w.[\]]+;\s+\/\//.test(line));
+    assert.equal(printed.length, 3);
+  });
+});
 
 describe('README, "Close to an offer"', () => {
   const text = section('### Close to an offer');
