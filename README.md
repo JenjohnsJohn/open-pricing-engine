@@ -915,11 +915,14 @@ npm run schema  # write schema/rules.schema.json again after changing a rule kin
 Node 22 or newer. Issues and pull requests are welcome.
 
 The values printed in the first block of [Example](#example) and under
+[Rules from JSON](#rules-from-json), [Half price instead of free](#half-price-instead-of-free),
+[Lines a rule leaves out](#lines-a-rule-leaves-out), [A cap on a rule](#a-cap-on-a-rule),
 [Tax rounding](#tax-rounding), [Cash rounding](#cash-rounding),
 [Close to an offer](#close-to-an-offer) and [Refunds](#refunds) are read from this file by
 [`test/readme.test.ts`](test/readme.test.ts) and compared with what the engine answers, and the
 receipt under [Example](#example) by [`test/example.test.ts`](test/example.test.ts). The other
-code blocks are not checked yet.
+code blocks – the rule kinds under [How a cart is priced](#how-a-cart-is-priced), the schema,
+[Hours of the week](#hours-of-the-week) and [The quote](#the-quote) – are not checked yet.
 
 ## Licence
 
