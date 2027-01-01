@@ -463,7 +463,8 @@ Outside its hours a rule reports `notValidNow` and takes nothing off, exactly as
 dates; a rule with dates and hours needs both. Nothing else changes for it: an `exclusive` rule
 that is off blocks nothing.
 
-A rule that is off also says from when it is on, as `startsAt`:
+A rule that is off also says from when it is on, as `startsAt`. Here `lines` and `rules` are
+the order and the rules of [`example/order.ts`](example/order.ts):
 
 ```ts
 const quote = price(lines, rules, {
@@ -917,12 +918,13 @@ Node 22 or newer. Issues and pull requests are welcome.
 The values printed in the first block of [Example](#example) and under
 [Rules from JSON](#rules-from-json), [Half price instead of free](#half-price-instead-of-free),
 [Lines a rule leaves out](#lines-a-rule-leaves-out), [A cap on a rule](#a-cap-on-a-rule),
-[Tax rounding](#tax-rounding), [Cash rounding](#cash-rounding),
-[Close to an offer](#close-to-an-offer) and [Refunds](#refunds) are read from this file by
-[`test/readme.test.ts`](test/readme.test.ts) and compared with what the engine answers, and the
-receipt under [Example](#example) by [`test/example.test.ts`](test/example.test.ts). The other
-code blocks – the rule kinds under [How a cart is priced](#how-a-cart-is-priced), the schema,
-[Hours of the week](#hours-of-the-week) and [The quote](#the-quote) – are not checked yet.
+[Hours of the week](#hours-of-the-week), [Tax rounding](#tax-rounding),
+[Cash rounding](#cash-rounding), [Close to an offer](#close-to-an-offer) and [Refunds](#refunds)
+are read from this file by [`test/readme.test.ts`](test/readme.test.ts) and compared with what
+the engine answers, and the receipt under [Example](#example) by
+[`test/example.test.ts`](test/example.test.ts). The other code blocks – the rule kinds under
+[How a cart is priced](#how-a-cart-is-priced), the schema and [The quote](#the-quote) – are not
+checked yet.
 
 ## Licence
 
