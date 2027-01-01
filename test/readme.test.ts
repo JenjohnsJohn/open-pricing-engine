@@ -2,9 +2,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
-import { type CartLine, price, type Rule, refund, roundToStep } from '../src/index.js';
+import {
+  type CartLine,
+  PricingError,
+  parseRules,
+  price,
+  type Rule,
+  RuleFormatError,
+  refund,
+  roundToStep,
+  validateRules,
+} from '../src/index.js';
 
-// The values the README prints in the first block of "Example", in "Tax rounding", "Cash rounding",
+// The values the README prints in the first block of "Example", in "Rules from JSON", "Half price
+// instead of free", "Lines a rule leaves out", "A cap on a rule", "Tax rounding", "Cash rounding",
 // "Close to an offer" and "Refunds". Each test prices the cart of one code block or table and
 // compares the result with what the README says there, read from the README itself – so a number
 // there cannot go stale without a test failing. The carts and rules are written here a second
@@ -503,5 +514,341 @@ describe('README, "Cash rounding"', () => {
         assert.equal(quote.payable, roundToStep(total, 5, mode));
       }
     }
+  });
+});
+
+/** The issues a comment lists: `{ path: 'rules[0].rate', message: 'must be at most 10000' }`. */
+function issuesIn(comment: string): { path: string; message: string }[] {
+  const found = comment.matchAll(/path: '([^']*)',\s*message: '([^']*)'/g);
+  return [...found].map(([, path, message]) => ({ path: path ?? '', message: message ?? '' }));
+}
+
+describe('README, "Rules from JSON"', () => {
+  const whole = section('## Rules from JSON');
+  // Without the part about the schema, which has blocks of its own.
+  const text = whole.slice(0, whole.indexOf('\n### '));
+  const prose = flat(text);
+  const input: unknown = [
+    { id: 'spring', kind: 'percentOff', rate: 15000 },
+    { id: 'spring', kind: 'cartAmountOff', amount: 500, minAmout: 5000 },
+  ];
+
+  test('the part before the schema has one `ts` block, with the two rules', () => {
+    assert.equal(blocks(text).length, 1);
+    hasAll(blockWith(text, 'validateRules(['), [
+      "import { parseRules, validateRules } from 'open-pricing-engine';",
+      "{ id: 'spring', kind: 'percentOff', rate: 15000 },",
+      "{ id: 'spring', kind: 'cartAmountOff', amount: 500, minAmout: 5000 },",
+    ]);
+  });
+
+  test('`validateRules`: the three issues, with their places and in this order', () => {
+    const said = issuesIn(commentAfter(blockWith(text, 'validateRules(['), ']);'));
+    assert.equal(said.length, 3);
+    assert.deepEqual(validateRules(input), said);
+  });
+
+  test('`parseRules` throws one error that lists them all, as `.issues` and in its message', () => {
+    const block = blockWith(text, 'validateRules([');
+    assert.ok(commentAfter(block, 'parseRules(JSON.parse(text));').includes('RuleFormatError'));
+    const said = issuesIn(commentAfter(block, ']);'));
+    assert.throws(
+      () => parseRules(input),
+      (error: unknown) => {
+        assert.ok(error instanceof RuleFormatError);
+        assert.deepEqual(error.issues, said);
+        for (const issue of said) assert.ok(error.message.includes(issue.message));
+        return true;
+      },
+    );
+    assert.ok(prose.includes('`parseRules` returns the rules or throws one error that lists them'));
+  });
+
+  test('`parseRules` hands usable rules back as they came, also through JSON', () => {
+    const rules = [{ id: 'spring', kind: 'percentOff', rate: 1500 }];
+    assert.deepEqual(parseRules(JSON.parse(JSON.stringify(rules))), rules);
+    assert.deepEqual(validateRules(rules), []);
+  });
+
+  test('`price` stops at the first problem of the same rules', () => {
+    const said = '`price` runs its own checks as before and stops at the first problem';
+    assert.ok(prose.includes(said));
+    assert.equal(validateRules(input)[0]?.path, 'rules[0].rate');
+    assert.throws(
+      () => price([{ sku: 'coffee', unitPrice: 300, quantity: 1 }], input as Rule[]),
+      (error: unknown) => {
+        assert.ok(error instanceof PricingError);
+        assert.ok(!(error instanceof RuleFormatError));
+        // One sentence, about the rate of the first rule; nothing about the other two problems.
+        assert.equal(error.message, 'rule spring: rate is more than 100 %');
+        return true;
+      },
+    );
+  });
+});
+
+describe('README, "Half price instead of free"', () => {
+  const text = section('### Half price instead of free');
+  const prose = flat(text);
+  const coffee: CartLine[] = [{ sku: 'coffee', unitPrice: 350, quantity: 2 }];
+  const rules: Rule[] = [
+    { id: 'second-half', kind: 'buyXGetY', buy: 1, free: 1, rate: 5000 },
+    {
+      id: 'pastries',
+      kind: 'cheapestFree',
+      groupSize: 3,
+      free: 1,
+      rate: 5000,
+      target: { tags: ['pastry'] },
+    },
+    {
+      id: 'mug',
+      kind: 'giftWith',
+      buy: 2,
+      free: 1,
+      rate: 2500,
+      target: { skus: ['beans'] },
+      gift: { skus: ['mug'] },
+    },
+  ];
+
+  test('the section has one `ts` block, with the three rules and the cart', () => {
+    assert.equal(blocks(text).length, 1);
+    hasAll(blockWith(text, "id: 'second-half'"), [
+      "{ id: 'second-half', kind: 'buyXGetY', buy: 1, free: 1, rate: 5000 },",
+      "id: 'pastries',",
+      "kind: 'cheapestFree',",
+      'groupSize: 3,',
+      "target: { tags: ['pastry'] },",
+      "id: 'mug',",
+      "kind: 'giftWith',",
+      'rate: 2500,',
+      "gift: { skus: ['mug'] },",
+      "price([{ sku: 'coffee', unitPrice: 350, quantity: 2 }], rules).lines[0]?.adjustments;",
+    ]);
+  });
+
+  test('two coffees: the adjustment the block prints', () => {
+    const block = blockWith(text, "id: 'second-half'");
+    const said = literal(commentAfter(block, '.lines[0]?.adjustments;'));
+    assert.deepEqual(price(coffee, rules).lines[0]?.adjustments, said);
+    assert.deepEqual(said, [{ ruleId: 'second-half', amount: 350 / 2 }]);
+  });
+
+  test('the comments of the other two rules: half a pastry, a quarter of a mug', () => {
+    const block = blockWith(text, "id: 'second-half'");
+    hasAll(block, [
+      '// The second one at half price.',
+      '// Take three pastries, the cheapest at half price.',
+      '// Two bags of beans, and a mug is 25 % off.',
+    ]);
+    const cart: CartLine[] = [
+      { sku: 'croissant', unitPrice: 220, quantity: 2, tags: ['pastry'] },
+      { sku: 'roll', unitPrice: 180, quantity: 1, tags: ['pastry'] },
+      { sku: 'beans', unitPrice: 1190, quantity: 2 },
+      { sku: 'mug', unitPrice: 1200, quantity: 1 },
+    ];
+    const quote = price(cart, rules.slice(1));
+    assert.deepEqual(
+      quote.lines.map((line) => line.adjustments),
+      [[], [{ ruleId: 'pastries', amount: 90 }], [], [{ ruleId: 'mug', amount: 300 }]],
+    );
+  });
+
+  test('a rate of 10000 gives what the rule gives without one', () => {
+    assert.ok(prose.includes('a rate of 10000 gives exactly what the rule gives without one'));
+    const cart: CartLine[] = [
+      { sku: 'croissant', unitPrice: 220, quantity: 2, tags: ['pastry'] },
+      { sku: 'roll', unitPrice: 185, quantity: 3, tags: ['pastry'] },
+      { sku: 'beans', unitPrice: 1190, quantity: 5 },
+      { sku: 'mug', unitPrice: 1200, quantity: 2 },
+    ];
+    const withRate = (rate: number | undefined): Rule[] =>
+      rules.map((rule) => {
+        const { rate: _, ...rest } = rule as Rule & { rate?: number };
+        return (rate === undefined ? rest : { ...rest, rate }) as Rule;
+      });
+    const full = price(cart, withRate(10000));
+    assert.deepEqual(full, price(cart, withRate(undefined)));
+    assert.ok(full.discountTotal > price(cart, withRate(5000)).discountTotal);
+  });
+
+  test('`rate` is a whole number from 1 to 10000, and `bundlePrice` does not take it', () => {
+    assert.ok(prose.includes('`rate` is a whole number from 1 to 10000'));
+    const issues = (rate: number): string[] =>
+      validateRules([{ id: 'half', kind: 'buyXGetY', buy: 1, free: 1, rate }]).map(
+        (issue) => issue.path,
+      );
+    assert.deepEqual(issues(1), []);
+    assert.deepEqual(issues(10000), []);
+    for (const rate of [0, 10001, 2500.5]) assert.deepEqual(issues(rate), ['rules[0].rate']);
+    assert.deepEqual(
+      validateRules([{ id: 'three', kind: 'bundlePrice', size: 3, price: 1000, rate: 5000 }]),
+      [{ path: 'rules[0].rate', message: 'is not a known field' }],
+    );
+  });
+});
+
+describe('README, "Lines a rule leaves out"', () => {
+  const text = section('### Lines a rule leaves out');
+  const prose = flat(text);
+  const cart: CartLine[] = [
+    { sku: 'coffee', unitPrice: 300, quantity: 2, tags: ['drinks'] },
+    { sku: 'cake', unitPrice: 450, quantity: 1, tags: ['food'] },
+    { sku: 'gift-card', unitPrice: 2500, quantity: 1, tags: ['voucher'] },
+    { sku: 'deposit', unitPrice: 25, quantity: 2, tags: ['drinks', 'deposit'] },
+  ];
+  const rules: Rule[] = [
+    {
+      id: 'ten-off',
+      kind: 'percentOff',
+      rate: 1000,
+      target: { exceptTags: ['voucher', 'deposit'] },
+    },
+  ];
+  const cola = {
+    id: 'drinks',
+    kind: 'percentOff',
+    rate: 1000,
+    target: { skus: ['coffee', 'cola'], exceptSkus: ['cola'] },
+  };
+
+  test('the section has its two code blocks', () => {
+    assert.equal(blocks(text).length, 2);
+  });
+
+  test('the first block: the discount of each line, and the total', () => {
+    const block = blockWith(text, "id: 'ten-off'");
+    hasAll(block, [
+      "kind: 'percentOff',",
+      'rate: 1000,',
+      "target: { exceptTags: ['voucher', 'deposit'] },",
+      "{ sku: 'coffee', unitPrice: 300, quantity: 2, tags: ['drinks'] },",
+      "{ sku: 'cake', unitPrice: 450, quantity: 1, tags: ['food'] },",
+      "{ sku: 'gift-card', unitPrice: 2500, quantity: 1, tags: ['voucher'] },",
+      "{ sku: 'deposit', unitPrice: 25, quantity: 2, tags: ['drinks', 'deposit'] },",
+    ]);
+    const quote = price(cart, rules);
+    const discounts = literal(commentAfter(block, 'quote.lines.map((line) => line.discount);'));
+    assert.deepEqual(
+      quote.lines.map((line) => line.discount),
+      discounts,
+    );
+    assert.equal(quote.total, Number(commentAfter(block, 'quote.total;')));
+    // 10 % of the coffees and of the cake; the gift card and the deposit at their price.
+    assert.deepEqual(discounts, [60, 45, 0, 0]);
+    assert.equal(quote.total, 600 + 450 + 2500 + 50 - 60 - 45);
+  });
+
+  test('"the drinks, without their deposit": an exception wins over `tags`', () => {
+    assert.ok(prose.includes("so `{ tags: ['drinks'], exceptTags: ['deposit'] }` is"));
+    const drinks: Rule[] = [
+      {
+        id: 'drinks',
+        kind: 'percentOff',
+        rate: 1000,
+        target: { tags: ['drinks'], exceptTags: ['deposit'] },
+      },
+    ];
+    assert.deepEqual(
+      price(cart, drinks).lines.map((line) => line.discount),
+      [60, 0, 0, 0],
+    );
+  });
+
+  test('the second block: what `validateRules` says about a sku in both lists', () => {
+    const block = blockWith(text, "id: 'drinks'");
+    hasAll(block, [
+      "kind: 'percentOff',",
+      'rate: 1000,',
+      "target: { skus: ['coffee', 'cola'], exceptSkus: ['cola'] },",
+    ]);
+    const said = issuesIn(commentAfter(block, ']);'));
+    assert.equal(said.length, 1);
+    assert.deepEqual(validateRules([cola]), said);
+  });
+
+  test('a sku and a tag are not compared with each other', () => {
+    assert.ok(prose.includes("`{ skus: ['cola'], exceptTags: ['deposit'] }` is fine"));
+    const target = { skus: ['cola'], exceptTags: ['deposit'] };
+    assert.deepEqual(validateRules([{ ...cola, target }]), []);
+    const tags = { tags: ['drinks', 'deposit'], exceptTags: ['deposit'] };
+    assert.deepEqual(
+      validateRules([{ ...cola, target: tags }]).map((issue) => issue.path),
+      ['rules[0].target.exceptTags[0]'],
+    );
+  });
+
+  test('`price` does not make the check: the exception wins without a word', () => {
+    assert.ok(prose.includes('`price` does not make the check'));
+    const quote = price(
+      [
+        { sku: 'coffee', unitPrice: 300, quantity: 1 },
+        { sku: 'cola', unitPrice: 250, quantity: 1 },
+      ],
+      [cola as Rule],
+    );
+    assert.deepEqual(
+      quote.lines.map((line) => line.discount),
+      [30, 0],
+    );
+  });
+});
+
+describe('README, "A cap on a rule"', () => {
+  const text = section('### A cap on a rule');
+  const prose = flat(text);
+  const cart: CartLine[] = [
+    { sku: 'laptop', unitPrice: 90000, quantity: 1 },
+    { sku: 'phone', unitPrice: 30000, quantity: 1 },
+  ];
+  const capped: Rule = { id: 'welcome', kind: 'percentOff', rate: 2000, maxDiscount: 5000 };
+  const { maxDiscount: cap, ...uncapped } = capped;
+
+  test('the section has one `ts` block, with the rule', () => {
+    assert.equal(blocks(text).length, 1);
+    const block = blockWith(text, "id: 'welcome'");
+    assert.ok(
+      block.includes("{ id: 'welcome', kind: 'percentOff', rate: 2000, maxDiscount: 5000 }"),
+    );
+    assert.equal(commentAfter(block, 'maxDiscount: 5000 }'), `20 % off, at most ${euros(cap)}`);
+  });
+
+  test('the laptop and the phone: what comes off without the cap and with it', () => {
+    const said = `A laptop at ${euros(90000)} and a phone at ${euros(30000)} with the rule above`;
+    assert.ok(prose.includes(said));
+    const without = price(cart, [uncapped]).lines.map((line) => line.discount);
+    const withCap = price(cart, [capped]).lines.map((line) => line.discount);
+    const [laptop, phone] = without;
+    assert.ok(prose.includes(`would get ${euros(laptop)} and ${euros(phone)} off`));
+    const [less, least] = withCap;
+    assert.ok(prose.includes(`with the cap they get ${euros(less)} and ${euros(least)}`));
+    assert.deepEqual(without, [18000, 6000]);
+    assert.deepEqual(withCap, [3750, 1250]);
+  });
+
+  test('the outcome stays `applied`, with the cap as its amount', () => {
+    assert.ok(prose.includes('The outcome stays `applied` and its `amount` is what was taken off'));
+    const [outcome] = price(cart, [capped]).rules;
+    assert.equal(outcome?.status, 'applied');
+    assert.equal(outcome?.amount, cap);
+  });
+
+  test('below the cap the rule works as without it', () => {
+    assert.ok(prose.includes('Below the cap the rule works as without it.'));
+    const small: CartLine[] = [{ sku: 'phone', unitPrice: 24999, quantity: 1 }];
+    assert.deepEqual(price(small, [capped]), price(small, [uncapped]));
+    assert.equal(price(small, [capped]).discountTotal, 5000);
+  });
+
+  test('on a cart rule the cap is one more upper limit', () => {
+    assert.ok(prose.includes('on a cart rule it is one more upper limit'));
+    const rule: Rule = { id: 'welcome', kind: 'cartPercentOff', rate: 2000, maxDiscount: 5000 };
+    const quote = price(cart, [rule]);
+    assert.equal(quote.rules[0]?.amount, 5000);
+    assert.deepEqual(
+      quote.lines.map((line) => line.discount),
+      [3750, 1250],
+    );
   });
 });
