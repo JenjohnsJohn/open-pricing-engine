@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
+import { cart as orderCart, receipt, rules as orderRules } from '../example/order.js';
 import {
   type CartLine,
   PricingError,
@@ -12,14 +13,16 @@ import {
   refund,
   roundToStep,
   validateRules,
+  type WeekHours,
 } from '../src/index.js';
 
 // The values the README prints in the first block of "Example", in "Rules from JSON", "Half price
-// instead of free", "Lines a rule leaves out", "A cap on a rule", "Tax rounding", "Cash rounding",
-// "Close to an offer" and "Refunds". Each test prices the cart of one code block or table and
-// compares the result with what the README says there, read from the README itself – so a number
-// there cannot go stale without a test failing. The carts and rules are written here a second
-// time; where the README has them in a code block, the tests check that the block has them.
+// instead of free", "Lines a rule leaves out", "A cap on a rule", "Hours of the week", "Tax
+// rounding", "Cash rounding", "Close to an offer" and "Refunds". Each test prices the cart of
+// one code block or table and compares the result with what the README says there, read from
+// the README itself – so a number there cannot go stale without a test failing. The carts and
+// rules are written here a second time; where the README has them in a code block, the tests
+// check that the block has them.
 const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
 
 /** The text from a heading to the next heading of the same level or of one above it. */
@@ -850,5 +853,259 @@ describe('README, "A cap on a rule"', () => {
       quote.lines.map((line) => line.discount),
       [3750, 1250],
     );
+  });
+});
+
+// 2026-12-21 is a Monday, 2026-12-25 a Friday, 2026-12-26 a Saturday, 2026-12-27 a Sunday.
+describe('README, "Hours of the week"', () => {
+  const text = section('### Hours of the week');
+  const prose = flat(text);
+  const beer: CartLine = { sku: 'beer', unitPrice: 500, quantity: 2, tags: ['drinks'] };
+  const happyHour: Rule = {
+    id: 'happy-hour',
+    kind: 'percentOff',
+    rate: 2000,
+    target: { tags: ['drinks'] },
+    hours: [
+      { days: [1, 2, 3, 4, 5], from: '17:00', until: '19:00' },
+      { days: [6], from: '15:00', until: '18:00' },
+    ],
+  };
+  const during = (hours: readonly WeekHours[]): Rule => ({ ...happyHour, hours });
+  /** The outcome of one rule for two beers at a moment; UTC unless a zone is given. */
+  const outcomeAt = (rule: Rule, at: string, timeZone?: string) => {
+    const options = timeZone === undefined ? { at: new Date(at) } : { at: new Date(at), timeZone };
+    return price([beer], [rule], options).rules[0];
+  };
+  /** Whether a rule with these hours is on at a moment of the clock in UTC. */
+  const on = (hours: readonly WeekHours[], at: string): boolean =>
+    outcomeAt(during(hours), `${at}:00Z`)?.status === 'applied';
+  /** The moment a block prices at: the text inside its `new Date('…')`. */
+  const momentOf = (block: string): string => {
+    const found = /at: new Date\('([^']+)'\)/.exec(block);
+    assert.ok(found, 'the block has no `at: new Date(…)`');
+    return found[1] ?? '';
+  };
+
+  test('the section has four `ts` blocks; the first is the rule with its two windows', () => {
+    assert.equal(blocks(text).length, 4);
+    hasAll(blockWith(text, 'hours: ['), [
+      "id: 'happy-hour',",
+      "kind: 'percentOff',",
+      'rate: 2000,',
+      "target: { tags: ['drinks'] },",
+      "{ days: [1, 2, 3, 4, 5], from: '17:00', until: '19:00' }, // Monday to Friday",
+      "{ days: [6], from: '15:00', until: '18:00' },             // Saturday",
+    ]);
+  });
+
+  test('"17:00 to 19:00 is on at 18:59 and off at 19:00", and `from` counts', () => {
+    assert.ok(prose.includes('so 17:00 to 19:00 is on at 18:59 and off at 19:00.'));
+    assert.ok(prose.includes('1 for Monday to 7 for Sunday'));
+    const hours = happyHour.hours ?? [];
+    assert.equal(on(hours, '2026-12-21T16:59'), false);
+    assert.equal(on(hours, '2026-12-21T17:00'), true);
+    assert.equal(on(hours, '2026-12-21T18:59'), true);
+    assert.equal(on(hours, '2026-12-21T19:00'), false);
+    // The comments of the block: the first window is Monday to Friday, the second is Saturday.
+    assert.equal(on(hours, '2026-12-25T18:00'), true);
+    assert.equal(on(hours, '2026-12-26T18:00'), false);
+    assert.equal(on(hours, '2026-12-26T15:00'), true);
+    assert.equal(on(hours, '2026-12-26T17:59'), true);
+    assert.equal(on(hours, '2026-12-27T17:30'), false);
+  });
+
+  test('the table: each window is on when its row says, and off next to it', () => {
+    // What the right column says, and moments that are on and off for it.
+    const expected: Record<string, { on: string[]; off: string[] }> = {
+      'all of Sunday': {
+        on: ['2026-12-27T00:00', '2026-12-27T23:59'],
+        off: ['2026-12-26T23:59', '2026-12-28T00:00'],
+      },
+      'every day at lunch': {
+        on: ['2026-12-21T12:00', '2026-12-24T13:59', '2026-12-27T12:30'],
+        off: ['2026-12-21T11:59', '2026-12-24T14:00'],
+      },
+      'Monday from 18:00 to the end of the day': {
+        on: ['2026-12-21T18:00', '2026-12-21T23:59'],
+        off: ['2026-12-21T17:59', '2026-12-22T00:00', '2026-12-22T18:00'],
+      },
+      'every day from midnight to 06:00': {
+        on: ['2026-12-21T00:00', '2026-12-26T05:59'],
+        off: ['2026-12-21T06:00', '2026-12-26T23:59'],
+      },
+      'Friday 22:00 to Saturday 02:00': {
+        on: ['2026-12-25T22:00', '2026-12-25T23:59', '2026-12-26T00:00', '2026-12-26T01:59'],
+        off: ['2026-12-25T21:59', '2026-12-26T02:00', '2026-12-26T22:00', '2026-12-25T01:00'],
+      },
+    };
+    const rows = text
+      .split('\n')
+      .filter((line) => line.startsWith('| `{'))
+      .map((line) => line.split('|').map((cell) => cell.trim()));
+    assert.deepEqual(
+      rows.map((cells) => cells[2]),
+      Object.keys(expected),
+    );
+    for (const cells of rows) {
+      const window = literal((cells[1] ?? '').replaceAll('`', '')) as WeekHours;
+      const moments = expected[cells[2] ?? ''];
+      assert.deepEqual(validateRules([during([window])]), [], cells[1]);
+      for (const at of moments?.on ?? []) assert.equal(on([window], at), true, `${cells[1]} ${at}`);
+      for (const at of moments?.off ?? []) {
+        assert.equal(on([window], at), false, `${cells[1]} ${at}`);
+      }
+    }
+  });
+
+  test('a window that ends before it starts belongs to the day it starts on', () => {
+    assert.ok(
+      prose.includes("Friday's night is on at 01:00 on Saturday and off at 01:00 on Friday."),
+    );
+    const night: WeekHours[] = [{ days: [5], from: '22:00', until: '02:00' }];
+    assert.equal(on(night, '2026-12-26T01:00'), true);
+    assert.equal(on(night, '2026-12-25T01:00'), false);
+  });
+
+  test('"a window with the same `from` and `until` is 24 hours from that time"', () => {
+    assert.ok(prose.includes('A window with the same `from` and `until` is 24 hours from that'));
+    const day: WeekHours[] = [{ days: [1], from: '09:00', until: '09:00' }];
+    assert.equal(on(day, '2026-12-21T08:59'), false);
+    assert.equal(on(day, '2026-12-21T09:00'), true);
+    assert.equal(on(day, '2026-12-22T08:59'), true);
+    assert.equal(on(day, '2026-12-22T09:00'), false);
+  });
+
+  test('the hours are read in the time zone of the option, and in UTC without it', () => {
+    assert.ok(prose.includes('such as `Europe/Berlin`; without the option it is UTC.'));
+    hasAll(blockWith(text, 'at: new Date(),'), [
+      "price(lines, rules, { at: new Date(), timeZone: 'Europe/Berlin' });",
+    ]);
+    // 16:30 in UTC is 17:30 in Berlin in winter.
+    const at = '2026-12-21T16:30:00Z';
+    assert.equal(outcomeAt(happyHour, at)?.status, 'notValidNow');
+    assert.equal(outcomeAt(happyHour, at, 'Europe/Berlin')?.status, 'applied');
+    const later = '2026-12-21T18:30:00Z';
+    assert.equal(outcomeAt(happyHour, later)?.status, 'applied');
+    assert.equal(outcomeAt(happyHour, later, 'Europe/Berlin')?.status, 'notValidNow');
+  });
+
+  test('outside its hours a rule takes nothing off, and an exclusive one blocks nothing', () => {
+    assert.ok(prose.includes('an `exclusive` rule that is off blocks nothing.'));
+    assert.ok(prose.includes('a rule with dates and hours needs both.'));
+    const morning = { at: new Date('2026-12-21T09:00:00Z') };
+    const other: Rule = { id: 'other', kind: 'percentOff', rate: 1000 };
+    const quote = price([beer], [{ ...happyHour, exclusive: true }, other], morning);
+    assert.deepEqual(
+      quote.rules.map((outcome) => [outcome.ruleId, outcome.status, outcome.amount]),
+      [
+        ['happy-hour', 'notValidNow', 0],
+        ['other', 'applied', 100],
+      ],
+    );
+    // In its hours but before its dates: off.
+    const dated: Rule = { ...happyHour, validFrom: '2027-01-01T00:00:00Z' };
+    assert.equal(outcomeAt(dated, '2026-12-21T17:30:00Z')?.status, 'notValidNow');
+    assert.equal(outcomeAt(dated, '2027-01-04T17:30:00Z')?.status, 'applied');
+  });
+
+  test('the `startsAt` block: the outcome of the example order on the Monday morning', () => {
+    const block = blockWith(text, 'startsAt');
+    hasAll(block, ['const quote = price(lines, rules, {', "timeZone: 'Europe/Berlin',"]);
+    const printed = literal(
+      commentAfter(block, "quote.rules.find((outcome) => outcome.ruleId === 'happy-hour');"),
+    );
+    // `lines` and `rules` are the order and the rules of example/order.ts.
+    const quote = price(orderCart, orderRules, {
+      at: new Date(momentOf(block)),
+      timeZone: 'Europe/Berlin',
+    });
+    assert.deepEqual(
+      quote.rules.find((outcome) => outcome.ruleId === 'happy-hour'),
+      printed,
+    );
+    // The rule of this section, with its Saturday window, answers the same for two beers.
+    const own = price([beer], [happyHour], {
+      at: new Date(momentOf(block)),
+      timeZone: 'Europe/Berlin',
+    });
+    assert.deepEqual(own.rules[0], printed);
+    assert.ok(prose.includes('That is 17:00 in Berlin, written as an instant in UTC'));
+    assert.equal((printed as { startsAt: string }).startsAt, '2026-12-21T16:00:00.000Z');
+    assert.ok(prose.includes('prints `on from Mon 17:00`'));
+    assert.ok(receipt(new Date(momentOf(block))).includes('notValidNow (on from Mon 17:00)'));
+  });
+
+  test('what `startsAt` is with dates, with both, and when there is none', () => {
+    assert.ok(prose.includes('for a rule whose dates have not begun it is `validFrom`;'));
+    assert.ok(prose.includes('with both it is the first moment both hold.'));
+    assert.ok(prose.includes('A rule that has ended has no `startsAt`'));
+    const morning = '2026-12-21T09:00:00Z';
+    const validFrom = '2027-01-01T00:00:00Z';
+    const dated: Rule = { id: 'sale', kind: 'percentOff', rate: 1000, validFrom };
+    assert.equal(outcomeAt(dated, morning)?.startsAt, '2027-01-01T00:00:00.000Z');
+    // 2027-01-01 is a Friday: the first happy hour of the year is that day at 17:00.
+    const both: Rule = { ...happyHour, validFrom };
+    assert.equal(outcomeAt(both, morning)?.startsAt, '2027-01-01T17:00:00.000Z');
+    const ended: Rule = { ...happyHour, validUntil: '2026-12-01T00:00:00Z' };
+    assert.deepEqual(outcomeAt(ended, morning), {
+      ruleId: 'happy-hour',
+      status: 'notValidNow',
+      amount: 0,
+    });
+    // It ends at 12:00, before the next window opens at 17:00.
+    const never: Rule = { ...happyHour, validUntil: '2026-12-21T12:00:00Z' };
+    assert.equal(outcomeAt(never, morning)?.status, 'notValidNow');
+    assert.equal(outcomeAt(never, morning)?.startsAt, undefined);
+  });
+
+  test('the `endsAt` block: the outcome of the example order in the happy hour', () => {
+    const block = blockWith(text, 'endsAt');
+    hasAll(block, ['const quote = price(lines, rules, {', "timeZone: 'Europe/Berlin',"]);
+    const printed = literal(
+      commentAfter(block, "quote.rules.find((outcome) => outcome.ruleId === 'happy-hour');"),
+    );
+    const quote = price(orderCart, orderRules, {
+      at: new Date(momentOf(block)),
+      timeZone: 'Europe/Berlin',
+    });
+    assert.deepEqual(
+      quote.rules.find((outcome) => outcome.ruleId === 'happy-hour'),
+      printed,
+    );
+    assert.ok(prose.includes('That is 19:00 in Berlin, enough for "happy hour until 19:00"'));
+    assert.equal((printed as { endsAt: string }).endsAt, '2026-12-21T18:00:00.000Z');
+    assert.ok(prose.includes('the example prints `until Mon 19:00`'));
+    assert.ok(receipt(new Date(momentOf(block))).includes('applied (until Mon 19:00)'));
+  });
+
+  test('what `endsAt` is: touching windows, `validUntil`, and the rules that have none', () => {
+    assert.ok(prose.includes('so 17:00 to 19:00 and 19:00 to 21:00 end at 21:00.'));
+    const inside = '2026-12-21T17:30:00Z';
+    const touching = during([
+      { from: '17:00', until: '19:00' },
+      { from: '19:00', until: '21:00' },
+    ]);
+    assert.equal(outcomeAt(touching, inside)?.endsAt, '2026-12-21T21:00:00.000Z');
+    assert.ok(prose.includes('with both it is the one that comes first.'));
+    const early: Rule = { ...happyHour, validUntil: '2026-12-21T18:00:00Z' };
+    assert.equal(outcomeAt(early, inside)?.endsAt, '2026-12-21T18:00:00.000Z');
+    const late: Rule = { ...happyHour, validUntil: '2026-12-31T00:00:00Z' };
+    assert.equal(outcomeAt(late, inside)?.endsAt, '2026-12-21T19:00:00.000Z');
+    // A rule that is on and does nothing for this cart carries it as well.
+    assert.ok(prose.includes('also one that is `blocked` or has `noEffect` on this cart'));
+    const food: Rule = { ...happyHour, target: { tags: ['food'] } };
+    assert.deepEqual(outcomeAt(food, inside), {
+      ruleId: 'happy-hour',
+      status: 'noEffect',
+      amount: 0,
+      endsAt: '2026-12-21T19:00:00.000Z',
+    });
+    assert.ok(prose.includes('A rule without `hours` and `validUntil` has no `endsAt`'));
+    const always: Rule = { id: 'always', kind: 'percentOff', rate: 1000 };
+    assert.equal(outcomeAt(always, inside)?.endsAt, undefined);
+    const wholeWeek = during([{ from: '00:00', until: '00:00' }]);
+    assert.equal(outcomeAt(wholeWeek, inside)?.status, 'applied');
+    assert.equal(outcomeAt(wholeWeek, inside)?.endsAt, undefined);
   });
 });
