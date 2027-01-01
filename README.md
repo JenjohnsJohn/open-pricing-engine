@@ -42,9 +42,13 @@ const quote = price(cart, rules, { taxMode: 'inclusive' });
 quote.total;                 // 6010
 quote.lines[0].adjustments;  // [{ ruleId: '3-for-2-espresso', amount: 280 },
                              //  { ruleId: 'over-50-euro', amount: 43 }]
-quote.rules;                 // [{ ruleId: '3-for-2-espresso', status: 'applied', amount: 280 },
+quote.rules;                 // [{ ruleId: '3-for-2-espresso', status: 'applied', amount: 280,
+                             //    next: { units: 3, sku: 'espresso' } },
                              //  { ruleId: 'over-50-euro', status: 'applied', amount: 500 }]
 ```
+
+The other 457 of the 500 are on the beans. `next` says that three more espressi bring the next
+free one – more under [Close to an offer](#close-to-an-offer).
 
 A longer order is in [`example/order.ts`](example/order.ts): seven lines and ten rules, among them
 a bundle, a gift, a second muffin at half price, a happy hour and a gift card that the offers for
@@ -910,7 +914,8 @@ npm run schema  # write schema/rules.schema.json again after changing a rule kin
 
 Node 22 or newer. Issues and pull requests are welcome.
 
-The values printed under [Tax rounding](#tax-rounding), [Cash rounding](#cash-rounding),
+The values printed in the first block of [Example](#example) and under
+[Tax rounding](#tax-rounding), [Cash rounding](#cash-rounding),
 [Close to an offer](#close-to-an-offer) and [Refunds](#refunds) are read from this file by
 [`test/readme.test.ts`](test/readme.test.ts) and compared with what the engine answers, and the
 receipt under [Example](#example) by [`test/example.test.ts`](test/example.test.ts). The other
