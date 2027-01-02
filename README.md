@@ -922,9 +922,10 @@ The values printed in the first block of [Example](#example) and under
 [Cash rounding](#cash-rounding), [Close to an offer](#close-to-an-offer) and [Refunds](#refunds)
 are read from this file by [`test/readme.test.ts`](test/readme.test.ts) and compared with what
 the engine answers, and the receipt under [Example](#example) by
-[`test/example.test.ts`](test/example.test.ts). The other code blocks – the rule kinds under
-[How a cart is priced](#how-a-cart-is-priced), the schema and [The quote](#the-quote) – are not
-checked yet.
+[`test/example.test.ts`](test/example.test.ts). The same file holds the examples in the prose of
+[How a cart is priced](#how-a-cart-is-priced) – "3 for 2" over six units, the burger with fries
+and slaw, the mug – against the engine, with carts of its own where the text names no prices.
+The schema block and [The quote](#the-quote) are not checked yet.
 
 ## Licence
 
