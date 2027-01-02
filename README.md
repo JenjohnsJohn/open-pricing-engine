@@ -925,7 +925,10 @@ the engine answers, and the receipt under [Example](#example) by
 [`test/example.test.ts`](test/example.test.ts). The same file holds the examples in the prose of
 [How a cart is priced](#how-a-cart-is-priced) – "3 for 2" over six units, the burger with fries
 and slaw, the mug – against the engine, with carts of its own where the text names no prices.
-The schema block and [The quote](#the-quote) are not checked yet.
+The block under [The quote](#the-quote) is compared with `src/types.ts`: the fields of a quote,
+of a line and of a rule outcome, and the statuses, are the ones the types have, and a priced
+quote has them. The long paragraph below that block describes `test/mixed-rules.test.ts` and is
+not checked against it; the schema block is not checked yet either.
 
 ## Licence
 
