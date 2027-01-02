@@ -24,7 +24,9 @@ import {
 // number there cannot go stale without a test failing. The carts and rules are written here a
 // second time; where the README has them in a code block, the tests check that the block has
 // them. Under "How a cart is priced" the README names amounts for a few carts only; the other
-// carts there are chosen here, and the tests hold what the sentence says about them.
+// carts there are chosen here, and the tests hold what the sentence says about them. The block
+// under "The quote" prints no values: its fields and statuses are compared with src/types.ts,
+// read as text, and with the keys of a priced quote.
 const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
 
 /** The text from a heading to the next heading of the same level or of one above it. */
@@ -1200,6 +1202,107 @@ describe('README, "How a cart is priced"', () => {
     assert.equal(quote.rules[0]?.amount, 100);
   });
 
+  test('`minAmount` is compared with the sum of the targeted lines, after the line rules', () => {
+    assert.ok(prose.includes('on the amounts the line rules left.'));
+    assert.ok(prose.includes('`minAmount` is compared with the sum of the targeted lines,'));
+    const wine: Rule = {
+      id: 'wine',
+      kind: 'cartPercentOff',
+      rate: 1000,
+      minAmount: 3000,
+      target: { tags: ['wine'] },
+    };
+    const brie = unit('brie', 5000, 'cheese');
+    // 30.00 of wine reach it, and the discount is on the wine only.
+    assert.deepEqual(discounts([unit('red', 1500, 'wine', 2), brie], [wine]), [300, 0]);
+    // 29.00 of wine do not, whatever else is in the cart.
+    const short = price([unit('red', 1450, 'wine', 2), brie], [wine]);
+    assert.deepEqual(short.rules, [
+      { ruleId: 'wine', status: 'belowMinimum', amount: 0, missing: 100 },
+    ]);
+    // 1.00 off each bottle first: the 30.00 are 28.00 when the cart rule runs.
+    const off: Rule = { id: 'one-off', kind: 'amountOffUnit', amount: 100 };
+    const after = price([unit('red', 1500, 'wine', 2)], [off, wine]);
+    assert.deepEqual(after.rules, [
+      { ruleId: 'one-off', status: 'applied', amount: 200 },
+      { ruleId: 'wine', status: 'belowMinimum', amount: 0, missing: 200 },
+    ]);
+  });
+
+  test('"any six bottles, 10 % off": `minQuantity` is compared with units, not with lines', () => {
+    assert.ok(prose.includes('`minQuantity` with their units ("any six bottles, 10 % off");'));
+    const six: Rule = {
+      id: 'six',
+      kind: 'cartPercentOff',
+      rate: 1000,
+      minQuantity: 6,
+      target: { tags: ['wine'] },
+    };
+    // Six units on two lines, and six on one.
+    assert.deepEqual(
+      discounts([unit('red', 1000, 'wine', 4), unit('white', 900, 'wine', 2)], [six]),
+      [400, 180],
+    );
+    assert.deepEqual(discounts([unit('red', 1000, 'wine', 6)], [six]), [600]);
+    // Five lines of one bottle are five units, and six glasses are no bottles.
+    const five = ['a', 'b', 'c', 'd', 'e'].map((sku) => unit(sku, 1000, 'wine'));
+    const quote = price([...five, unit('glass', 300, 'glasses', 6)], [six]);
+    assert.deepEqual(quote.rules, [
+      { ruleId: 'six', status: 'belowMinimum', amount: 0, next: { units: 1 } },
+    ]);
+  });
+
+  test('"with both, both have to be reached"', () => {
+    assert.ok(prose.includes('with both, both have to be reached.'));
+    const both: Rule = {
+      id: 'both',
+      kind: 'cartPercentOff',
+      rate: 1000,
+      minAmount: 3000,
+      minQuantity: 6,
+      target: { tags: ['wine'] },
+    };
+    const outcome = (unitPrice: number, quantity: number) =>
+      price([unit('red', unitPrice, 'wine', quantity)], [both]).rules[0];
+    // Six bottles for 24.00: the units are there, the amount is not.
+    assert.deepEqual(outcome(400, 6), {
+      ruleId: 'both',
+      status: 'belowMinimum',
+      amount: 0,
+      missing: 600,
+    });
+    // Two bottles for 40.00: the amount is there, the units are not.
+    assert.deepEqual(outcome(2000, 2), {
+      ruleId: 'both',
+      status: 'belowMinimum',
+      amount: 0,
+      next: { units: 4 },
+    });
+    // Five bottles for 25.00: short of both.
+    assert.deepEqual(outcome(500, 5), {
+      ruleId: 'both',
+      status: 'belowMinimum',
+      amount: 0,
+      missing: 500,
+      next: { units: 1 },
+    });
+    assert.deepEqual(outcome(500, 6), { ruleId: 'both', status: 'applied', amount: 300 });
+  });
+
+  test('"leftover cents go to the lines that lost the largest fraction"', () => {
+    assert.ok(prose.includes('leftover cents go to the lines that lost the largest fraction,'));
+    const cart = [unit('a', 160), unit('b', 240), unit('c', 600)];
+    const off = (amount: number): number[] =>
+      discounts(cart, [{ id: 'off', kind: 'cartAmountOff', amount }]);
+    // 0.10 by amount is 1.6, 2.4 and 6.0 cents: 1, 2 and 6 are nine, and the tenth goes to
+    // the line that lost 0.6 of a cent – the smallest line, not the largest.
+    assert.deepEqual(off(10), [2, 2, 6]);
+    // 0.15 is 2.4, 3.6 and 9.0: the leftover cent goes to the middle line.
+    assert.deepEqual(off(15), [2, 4, 9]);
+    // 1.00 divides without a rest.
+    assert.deepEqual(off(100), [16, 24, 60]);
+  });
+
   test('six units and "3 for 2": the two cheapest of the six are free', () => {
     assert.ok(
       prose.includes(
@@ -1303,6 +1406,34 @@ describe('README, "How a cart is priced"', () => {
     assert.equal(quote.rules[0]?.amount, 2 * 400);
     const one = price([unit('burger', 800, 'main'), unit('fries', 300, 'side', 2)], [plate]);
     assert.equal(one.rules[0]?.amount, 400);
+  });
+
+  test('"A line that matches two slots fills the first of them"', () => {
+    assert.ok(prose.includes('A line that matches two slots fills the first of them (see'));
+    const wrap = (quantity: number): CartLine => ({
+      sku: 'wrap',
+      unitPrice: 700,
+      quantity,
+      tags: ['main', 'side'],
+    });
+    const cola = unit('cola', 250, 'drink');
+    const status = (cart: CartLine[]) => price(cart, [menu]).rules[0]?.status;
+    // The wrap is a main here, so the side is missing – also with two wraps in the cart.
+    assert.equal(status([wrap(1), cola]), 'noEffect');
+    assert.equal(status([wrap(2), cola]), 'noEffect');
+    // With fries the set is there, and the wrap is its main: 7.00 + 3.00 + 2.50 for 10.00.
+    const quote = price([wrap(1), unit('fries', 300, 'side'), cola], [menu]);
+    assert.equal(quote.rules[0]?.amount, 250);
+    // The slots the other way round: the same wrap is the side, and a burger can be the main.
+    const turned: Rule = {
+      id: 'turned',
+      kind: 'bundleSlots',
+      slots: [{ tags: ['side'] }, { tags: ['main'] }, { tags: ['drink'] }],
+      price: 1000,
+    };
+    const lunch = [wrap(1), unit('burger', 800, 'main'), cola];
+    assert.equal(price(lunch, [menu]).rules[0]?.status, 'noEffect');
+    assert.equal(price(lunch, [turned]).rules[0]?.amount, 750);
   });
 
   test('`mug`: the adjustment is on the mug and the beans keep their price', () => {
@@ -1416,5 +1547,126 @@ describe('README, "How a cart is priced"', () => {
     };
     assert.deepEqual(discounts(cart, [only, menu]), [80, 0, 0]);
     assert.deepEqual(discounts(cart, [menu]), [207, 78, 65]);
+  });
+});
+
+describe('README, "The quote"', () => {
+  const text = section('## The quote');
+  const intro = text.slice(0, text.indexOf('\n### '));
+  const block = blockWith(intro, 'interface Quote {');
+  const types = readFileSync(new URL('../../src/types.ts', import.meta.url), 'utf8');
+
+  /** The fields of an interface as they are written: `total`, `payable?`. */
+  function fields(source: string, name: string): string[] {
+    const start = source.indexOf(`interface ${name} {\n`);
+    assert.notEqual(start, -1, `no interface ${name}`);
+    const body = source.slice(start, source.indexOf('\n}', start));
+    return [...body.matchAll(/^ {2}([A-Za-z]+\??):/gm)].map((match) => match[1] ?? '');
+  }
+
+  const options = { taxMode: 'inclusive', cashRounding: { step: 5 } } as const;
+  const quote = price(orderCart, orderRules, options);
+
+  test('the section has one `ts` block, before "Close to an offer"', () => {
+    assert.equal(blocks(intro).length, 1);
+  });
+
+  test('the block has the fields of `Quote` in src/types.ts, in its order', () => {
+    const inBlock = fields(block, 'Quote');
+    assert.deepEqual(inBlock, fields(types, 'Quote'));
+    assert.deepEqual(
+      inBlock.filter((field) => field.endsWith('?')),
+      ['payable?', 'rounding?'],
+    );
+  });
+
+  test('a quote has those fields, and the last two only with `cashRounding`', () => {
+    const all = fields(block, 'Quote').map((field) => field.replace('?', ''));
+    assert.deepEqual(Object.keys(quote).sort(), [...all].sort());
+    const plain = price(orderCart, orderRules, { taxMode: 'inclusive' });
+    const always = fields(block, 'Quote').filter((field) => !field.endsWith('?'));
+    assert.deepEqual(Object.keys(plain).sort(), [...always].sort());
+    assert.ok(block.includes('// only with `cashRounding`: the total as it is paid in cash'));
+    assert.ok(block.includes('// only with `cashRounding`: payable - total'));
+    assert.notEqual(quote.rounding, 0);
+    assert.equal(quote.rounding, (quote.payable ?? Number.NaN) - quote.total);
+  });
+
+  test('the comment of `lines` names the fields of a line, in the order of `QuoteLine`', () => {
+    const inComment = commentAfter(block, 'lines: QuoteLine[];')
+      .split(',')
+      .map((part) => part.trim());
+    assert.deepEqual(inComment, fields(types, 'QuoteLine'));
+    for (const line of quote.lines) assert.deepEqual(Object.keys(line), inComment);
+  });
+
+  test('the comment of `rules` names the statuses of `RuleStatus`, in its order', () => {
+    const comment = flat(commentAfter(block, 'rules: RuleOutcome[];'));
+    assert.ok(comment.startsWith('one per rule: '));
+    const listed = comment.slice('one per rule: '.length, comment.indexOf(' with its amount;'));
+    const union = types.slice(types.indexOf('export type RuleStatus ='));
+    const statuses = [...union.slice(0, union.indexOf("';\n")).matchAll(/\| '([A-Za-z]+)/g)];
+    assert.deepEqual(
+      listed.split(' | '),
+      statuses.map((match) => match[1]),
+    );
+  });
+
+  test('every status the comment names comes out of one call', () => {
+    const cart: CartLine[] = [
+      { sku: 'tea', unitPrice: 400, quantity: 2 },
+      { sku: 'cup', unitPrice: 900, quantity: 1 },
+    ];
+    const rules: Rule[] = [
+      { id: 'a', kind: 'percentOff', rate: 1000, exclusive: true, target: { skus: ['tea'] } },
+      { id: 'b', kind: 'percentOff', rate: 500, validUntil: '2026-12-31T23:00:00Z' },
+      { id: 'c', kind: 'percentOff', rate: 500, target: { skus: ['pot'] } },
+      { id: 'd', kind: 'cartAmountOff', amount: 100, minAmount: 5000 },
+      { id: 'e', kind: 'amountOffUnit', amount: 50, target: { skus: ['tea'] } },
+    ];
+    const outcomes = price(cart, rules, { at: new Date('2027-01-02T10:00:00Z') }).rules;
+    // Line rules first, then the cart rule: 17.00 less 0.80 is 33.80 short of 50.00.
+    assert.deepEqual(outcomes, [
+      { ruleId: 'a', status: 'applied', amount: 80 },
+      { ruleId: 'b', status: 'notValidNow', amount: 0 },
+      { ruleId: 'c', status: 'noEffect', amount: 0 },
+      { ruleId: 'e', status: 'blocked', amount: 0 },
+      { ruleId: 'd', status: 'belowMinimum', amount: 0, missing: 3380 },
+    ]);
+    const comment = flat(commentAfter(block, 'rules: RuleOutcome[];'));
+    const listed = comment.slice('one per rule: '.length, comment.indexOf(' with its amount;'));
+    assert.deepEqual(outcomes.map((outcome) => outcome.status).sort(), listed.split(' | ').sort());
+  });
+
+  test('the fields the comment adds to an outcome are the optional ones of `RuleOutcome`', () => {
+    const comment = flat(commentAfter(block, 'rules: RuleOutcome[];'));
+    const rest = comment.slice(comment.indexOf(' with its amount;'));
+    const added = [...rest.matchAll(/also `([A-Za-z]+)`/g)].map((match) => `${match[1]}?`);
+    const optional = fields(types, 'RuleOutcome').filter((field) => field.endsWith('?'));
+    assert.deepEqual([...added].sort(), [...optional].sort());
+    assert.deepEqual(
+      fields(types, 'RuleOutcome').filter((field) => !field.endsWith('?')),
+      ['ruleId', 'status', 'amount'],
+    );
+  });
+
+  test('the three lines under "These always hold", on the example order paid in cash', () => {
+    const prose = flat(intro);
+    assert.ok(
+      prose.includes("- a line's adjustments add up to its `discount`, and `net + tax = gross`;"),
+    );
+    assert.ok(prose.includes('- the amounts of all rule outcomes add up to `discountTotal`;'));
+    assert.ok(
+      prose.includes('- `total = netTotal + taxTotal`, and `taxes` adds up to `taxTotal`.'),
+    );
+    const sum = (amounts: number[]): number => amounts.reduce((a, b) => a + b, 0);
+    assert.ok(quote.discountTotal > 0 && quote.taxes.length > 1);
+    for (const line of quote.lines) {
+      assert.equal(sum(line.adjustments.map((adjustment) => adjustment.amount)), line.discount);
+      assert.equal(line.net + line.tax, line.gross);
+    }
+    assert.equal(sum(quote.rules.map((outcome) => outcome.amount)), quote.discountTotal);
+    assert.equal(quote.total, quote.netTotal + quote.taxTotal);
+    assert.equal(sum(quote.taxes.map((tax) => tax.tax)), quote.taxTotal);
   });
 });
