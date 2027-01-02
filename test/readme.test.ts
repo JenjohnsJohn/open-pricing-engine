@@ -18,11 +18,13 @@ import {
 
 // The values the README prints in the first block of "Example", in "Rules from JSON", "Half price
 // instead of free", "Lines a rule leaves out", "A cap on a rule", "Hours of the week", "Tax
-// rounding", "Cash rounding", "Close to an offer" and "Refunds". Each test prices the cart of
-// one code block or table and compares the result with what the README says there, read from
-// the README itself – so a number there cannot go stale without a test failing. The carts and
-// rules are written here a second time; where the README has them in a code block, the tests
-// check that the block has them.
+// rounding", "Cash rounding", "Close to an offer" and "Refunds", and the examples in the prose
+// of "How a cart is priced". Each test prices the cart of one code block, table or sentence and
+// compares the result with what the README says there, read from the README itself – so a
+// number there cannot go stale without a test failing. The carts and rules are written here a
+// second time; where the README has them in a code block, the tests check that the block has
+// them. Under "How a cart is priced" the README names amounts for a few carts only; the other
+// carts there are chosen here, and the tests hold what the sentence says about them.
 const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
 
 /** The text from a heading to the next heading of the same level or of one above it. */
@@ -1107,5 +1109,312 @@ describe('README, "Hours of the week"', () => {
     const wholeWeek = during([{ from: '00:00', until: '00:00' }]);
     assert.equal(outcomeAt(wholeWeek, inside)?.status, 'applied');
     assert.equal(outcomeAt(wholeWeek, inside)?.endsAt, undefined);
+  });
+});
+
+describe('README, "How a cart is priced"', () => {
+  const text = section('## How a cart is priced');
+  const intro = text.slice(0, text.indexOf('\n### '));
+  const prose = flat(intro);
+  const unit = (sku: string, unitPrice: number, tag?: string, quantity = 1): CartLine =>
+    tag === undefined ? { sku, unitPrice, quantity } : { sku, unitPrice, quantity, tags: [tag] };
+  const discounts = (cart: CartLine[], rules: Rule[]): number[] =>
+    price(cart, rules).lines.map((line) => line.discount);
+
+  const menu: Rule = {
+    id: 'menu',
+    kind: 'bundleSlots',
+    slots: [{ tags: ['main'] }, { tags: ['side'] }, { tags: ['drink'] }],
+    price: 1000,
+  };
+  const plate: Rule = {
+    id: 'plate',
+    kind: 'bundleSlots',
+    slots: [{ tags: ['main'] }, { tags: ['side'], count: 2 }],
+    price: 1000,
+  };
+  const mug: Rule = {
+    id: 'mug',
+    kind: 'giftWith',
+    buy: 2,
+    free: 1,
+    target: { skus: ['beans'] },
+    gift: { skus: ['mug'] },
+  };
+  const mugFrom30: Rule = {
+    id: 'mug-from-30',
+    kind: 'giftFromAmount',
+    minAmount: 3000,
+    free: 1,
+    target: { skus: ['beans'] },
+    gift: { skus: ['mug'] },
+  };
+
+  test('the part before the first subsection has four `ts` blocks, one rule each', () => {
+    assert.equal(blocks(intro).length, 4);
+    hasAll(blockWith(intro, "id: 'menu'"), [
+      "kind: 'bundleSlots'",
+      "slots: [{ tags: ['main'] }, { tags: ['side'] }, { tags: ['drink'] }]",
+      'price: 1000',
+    ]);
+    hasAll(blockWith(intro, "id: 'plate'"), [
+      "kind: 'bundleSlots'",
+      "slots: [{ tags: ['main'] }, { tags: ['side'], count: 2 }]",
+      'price: 1000',
+    ]);
+    hasAll(blockWith(intro, "id: 'mug'"), [
+      "kind: 'giftWith'",
+      'buy: 2',
+      'free: 1',
+      "target: { skus: ['beans'] }",
+      "gift: { skus: ['mug'] }",
+    ]);
+    hasAll(blockWith(intro, "id: 'mug-from-30'"), [
+      "kind: 'giftFromAmount'",
+      'minAmount: 3000',
+      'free: 1',
+      "target: { skus: ['beans'] }",
+      "gift: { skus: ['mug'] }",
+    ]);
+  });
+
+  test('"10 % off after 1.00 off is 10 % of the reduced amount"', () => {
+    assert.ok(prose.includes('so 10 % off after 1.00 off is 10 % of the reduced amount'));
+    const rules: Rule[] = [
+      { id: 'one-off', kind: 'amountOffUnit', amount: 100 },
+      { id: 'ten', kind: 'percentOff', rate: 1000 },
+    ];
+    const [line] = price([unit('shirt', 1000)], rules).lines;
+    assert.deepEqual(line?.adjustments, [
+      { ruleId: 'one-off', amount: 100 },
+      { ruleId: 'ten', amount: 90 },
+    ]);
+  });
+
+  test('a cart rule is spread by amount, and the parts add up to the discount', () => {
+    assert.ok(prose.includes('so the parts add up to the discount exactly'));
+    const cart = [unit('a', 333), unit('b', 333), unit('c', 334)];
+    const quote = price(cart, [{ id: 'one-off', kind: 'cartAmountOff', amount: 100 }]);
+    const parts = quote.lines.map((line) => line.discount);
+    assert.deepEqual(parts, [33, 33, 34]);
+    assert.equal(quote.rules[0]?.amount, 100);
+  });
+
+  test('six units and "3 for 2": the two cheapest of the six are free', () => {
+    assert.ok(
+      prose.includes(
+        'With six units and "3 for 2" the two cheapest of the six are free, ' +
+          'not the cheapest of each three',
+      ),
+    );
+    const prices = [500, 400, 300, 900, 800, 700];
+    const cart = prices.map((unitPrice, index) => unit(`item-${index}`, unitPrice));
+    const rule: Rule = { id: '3-for-2', kind: 'cheapestFree', groupSize: 3, free: 1 };
+    assert.deepEqual(discounts(cart, [rule]), [0, 400, 300, 0, 0, 0]);
+    // The cheapest of each three, in cart order, would be 300 and 700.
+    assert.notDeepEqual(discounts(cart, [rule]), [0, 0, 300, 0, 0, 700]);
+  });
+
+  test('"Units that cost the same are taken in cart order"', () => {
+    assert.ok(prose.includes('Units that cost the same are taken in cart order.'));
+    const cart = [unit('x', 500), unit('y', 500), unit('z', 500)];
+    const rule: Rule = { id: '3-for-2', kind: 'cheapestFree', groupSize: 3, free: 1 };
+    assert.deepEqual(discounts(cart, [rule]), [500, 0, 0]);
+  });
+
+  test('`bundlePrice`: the dearest units fill the group; a dearer group changes nothing', () => {
+    assert.ok(prose.includes('("any 3 for 10.00")'));
+    assert.ok(prose.includes('so the units left over are the cheapest ones and keep their price'));
+    assert.ok(prose.includes('a rule never raises a price'));
+    const rule: Rule = { id: 'any-3', kind: 'bundlePrice', size: 3, price: 1000 };
+    const cart = [unit('a', 500, undefined, 2), unit('b', 400), unit('c', 200)];
+    const quote = price(cart, [rule]);
+    // 5.00 + 5.00 + 4.00 for 10.00; the unit at 2.00 is left over.
+    assert.equal(quote.rules[0]?.amount, 400);
+    assert.deepEqual(
+      quote.lines.map((line) => line.discount),
+      [286, 114, 0],
+    );
+    const cheap = price([unit('a', 300, undefined, 3)], [rule]);
+    assert.equal(cheap.rules[0]?.status, 'noEffect');
+    assert.equal(cheap.total, 900);
+  });
+
+  test('`menu`: the slot with the fewest units decides how many sets a cart holds', () => {
+    assert.ok(
+      prose.includes('so the slot with the fewest units decides how many sets a cart can hold'),
+    );
+    const cart = [
+      unit('burger', 800, 'main', 2),
+      unit('fries', 300, 'side'),
+      unit('cola', 250, 'drink', 3),
+    ];
+    const quote = price(cart, [menu]);
+    // One set: 8.00 + 3.00 + 2.50 for 10.00.
+    assert.equal(quote.rules[0]?.amount, 350);
+    assert.equal(quote.total, 2300);
+  });
+
+  test('`menu`: a second, cheaper lunch in the same cart is not made dearer', () => {
+    const said =
+      'stop at the first set whose units cost the price or less, so a second, cheaper lunch ' +
+      'in the same cart is not made dearer to fill a set';
+    assert.ok(prose.includes(said), said);
+    const cart = [
+      unit('burger', 800, 'main'),
+      unit('toast', 400, 'main'),
+      unit('fries', 300, 'side'),
+      unit('slaw', 200, 'side'),
+      unit('cola', 250, 'drink'),
+      unit('water', 150, 'drink'),
+    ];
+    // The dearest of every slot is one set at 13.50; toast, slaw and water cost 7.50 together.
+    assert.deepEqual(discounts(cart, [menu]), [207, 0, 78, 0, 65, 0]);
+    assert.equal(price(cart, [menu]).total, 1750);
+  });
+
+  test('`plate`: a burger with fries and slaw is one set, and what it saves', () => {
+    const burger = 800;
+    const fries = 300;
+    const slaw = 200;
+    const said =
+      `a burger at ${euros(burger)} with fries at ${euros(fries)} and slaw at ${euros(slaw)} ` +
+      'is one set';
+    assert.ok(prose.includes(said), said);
+    const cart = [
+      unit('burger', burger, 'main'),
+      unit('fries', fries, 'side'),
+      unit('slaw', slaw, 'side'),
+    ];
+    const quote = price(cart, [plate]);
+    const saved = quote.rules[0]?.amount;
+    assert.equal(saved, 300);
+    assert.ok(prose.includes(`and the ${euros(saved)} it saves are spread over the three lines`));
+    const parts = quote.lines.map((line) => line.discount);
+    assert.deepEqual(parts, [185, 69, 46]);
+    assert.ok(parts.every((part) => part > 0));
+  });
+
+  test('`plate`: "five sides are two sets and one side is left over"', () => {
+    assert.ok(prose.includes('so five sides are two sets and one side is left over'));
+    const cart = [unit('burger', 800, 'main', 3), unit('fries', 300, 'side', 5)];
+    const quote = price(cart, [plate]);
+    // A set is 8.00 + 2 × 3.00 for 10.00; the third burger has one side only.
+    assert.equal(quote.rules[0]?.amount, 2 * 400);
+    const one = price([unit('burger', 800, 'main'), unit('fries', 300, 'side', 2)], [plate]);
+    assert.equal(one.rules[0]?.amount, 400);
+  });
+
+  test('`mug`: the adjustment is on the mug and the beans keep their price', () => {
+    assert.ok(prose.includes('so the adjustment is on the mug and the beans keep their price'));
+    const cart = [unit('beans', 1200, undefined, 2), unit('mug', 900)];
+    const [beans, gift] = price(cart, [mug]).lines;
+    assert.deepEqual(beans?.adjustments, []);
+    assert.deepEqual(gift?.adjustments, [{ ruleId: 'mug', amount: 900 }]);
+  });
+
+  test('`mug`: every full `buy` earns a gift, never more than the cart holds', () => {
+    assert.ok(prose.includes('and never more than the cart holds'));
+    assert.ok(prose.includes('The gift has to be a line of the cart'));
+    const six = [unit('beans', 1200, undefined, 6), unit('mug', 900, undefined, 2)];
+    assert.deepEqual(discounts(six, [mug]), [0, 1800]);
+    const four = [unit('beans', 1200, undefined, 4), unit('mug', 900, undefined, 3)];
+    assert.deepEqual(discounts(four, [mug]), [0, 1800]);
+    const none = price([unit('beans', 1200, undefined, 2)], [mug]);
+    assert.equal(none.rules[0]?.status, 'noEffect');
+    assert.equal(none.lines.length, 1);
+  });
+
+  test('"buy any 2, get a mug free" is not earned by the mugs themselves', () => {
+    assert.ok(
+      prose.includes('so "buy any 2, get a mug free" is not earned by the mugs themselves'),
+    );
+    const any: Rule = { id: 'any-2', kind: 'giftWith', buy: 2, free: 1, gift: { skus: ['mug'] } };
+    const mugs = price([unit('mug', 900, undefined, 3)], [any]);
+    assert.equal(mugs.rules[0]?.status, 'noEffect');
+    assert.equal(mugs.discountTotal, 0);
+    const withTea = [unit('tea', 600, undefined, 2), unit('mug', 900)];
+    assert.deepEqual(discounts(withTea, [any]), [0, 900]);
+  });
+
+  test('`mug-from-30`: "spend a little more" and "add the mug" are two outcomes', () => {
+    assert.ok(prose.includes('("spend 30.00 on beans, get a mug free")'));
+    assert.ok(
+      prose.includes(
+        'so an app can tell "spend a little more" from "add the mug" (`noEffect`), ' +
+          'and `missing` says how much more',
+      ),
+    );
+    const below = price([unit('beans', 1200, undefined, 2), unit('mug', 900)], [mugFrom30]);
+    assert.deepEqual(below.rules, [
+      { ruleId: 'mug-from-30', status: 'belowMinimum', amount: 0, missing: 600 },
+    ]);
+    const noMug = price([unit('beans', 1200, undefined, 3)], [mugFrom30]);
+    assert.deepEqual(noMug.rules, [{ ruleId: 'mug-from-30', status: 'noEffect', amount: 0 }]);
+  });
+
+  test('`mug-from-30`: earned once, and gift lines never count towards the amount', () => {
+    assert.ok(prose.includes('The gift is earned once, however far the amount is passed.'));
+    assert.ok(prose.includes('Gift lines never count towards the amount.'));
+    const far = [unit('beans', 1200, undefined, 6), unit('mug', 900, undefined, 2)];
+    assert.deepEqual(discounts(far, [mugFrom30]), [0, 900]);
+    // 24.00 of beans and 18.00 of mugs are 42.00, and still below the 30.00 of beans.
+    const mugs = [unit('beans', 1200, undefined, 2), unit('mug', 900, undefined, 2)];
+    assert.equal(price(mugs, [mugFrom30]).rules[0]?.status, 'belowMinimum');
+  });
+
+  test('`mug-from-30`: the amount is after the line rules before it, before any cart rule', () => {
+    const said =
+      'after the line rules before it, before any cart rule. ' +
+      'Give the rule a higher `priority` to compare list prices instead';
+    assert.ok(prose.includes(said), said);
+    const cart = [unit('beans', 1200, undefined, 3), unit('mug', 900)];
+    const off: Rule = { id: 'off', kind: 'percentOff', rate: 2000, target: { skus: ['beans'] } };
+    // 36.00 of beans less 20 % is 28.80: 1.20 short.
+    const after = price(cart, [off, mugFrom30]).rules[1];
+    assert.equal(after?.ruleId, 'mug-from-30');
+    assert.equal(after?.status, 'belowMinimum');
+    assert.equal(after?.missing, 120);
+    const first = price(cart, [off, { ...mugFrom30, priority: 10 }]);
+    assert.deepEqual(
+      first.lines.map((line) => line.discount),
+      [720, 900],
+    );
+    const cartRule: Rule = { id: 'cart-off', kind: 'cartPercentOff', rate: 2000 };
+    assert.deepEqual(discounts(cart, [cartRule, mugFrom30]), [720, 900]);
+  });
+
+  test('an exclusive rule on the bought lines does not stop the gift', () => {
+    const said =
+      'an exclusive rule on the bought lines does not stop the gift, ' +
+      'since the gift rule takes nothing off them';
+    assert.ok(prose.includes(said), said);
+    const cart = [unit('beans', 1200, undefined, 2), unit('mug', 900)];
+    const only: Rule = {
+      id: 'only',
+      kind: 'percentOff',
+      rate: 1000,
+      exclusive: true,
+      target: { skus: ['beans'] },
+    };
+    assert.deepEqual(discounts(cart, [only, mug]), [240, 900]);
+  });
+
+  test('a line an exclusive rule closed cannot go into a set', () => {
+    assert.ok(prose.includes('a line an exclusive rule closed cannot go into a set'));
+    const cart = [
+      unit('burger', 800, 'main'),
+      unit('fries', 300, 'side'),
+      unit('cola', 250, 'drink'),
+    ];
+    const only: Rule = {
+      id: 'only',
+      kind: 'percentOff',
+      rate: 1000,
+      exclusive: true,
+      target: { skus: ['burger'] },
+    };
+    assert.deepEqual(discounts(cart, [only, menu]), [80, 0, 0]);
+    assert.deepEqual(discounts(cart, [menu]), [207, 78, 65]);
   });
 });
